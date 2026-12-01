@@ -5654,3 +5654,28 @@ transaction>], "objectToDelete": <the account>}, "responseCode": 200, "exception
   `test/unit/tools/contacts/get.test.ts` (rows read in two pages are not complete). Live: probes
   `read-list-paging-order`, `write-list-paging-seed` and `write-contact-address-paging-seed`
   (`test/unit/scripts/list-paging-probes.test.ts`).
+
+### D-147: Austrian accounts: chart of accounts `skrAt`, and ReceiptGuidance answers 500
+
+- **Status:** Open. **Evidence:** recorded.
+- **Spec says:** `GET /ReceiptGuidance/forAllAccounts` answers a list of `ReceiptGuideDto`. The
+  spec does not document `GET /SevClient` (see `src/domain/account-settings.ts`) nor which charts
+  of accounts exist.
+- **Actual behavior:** Recorded on 2026-12-01 (read only) on a live Austrian account on
+  bookkeeping system 1.0: `GET /SevClient` answers `chartOfAccounts` `"skrAt"` (mixed case),
+  `accountingChart` 1, `accountingSystem` 3 and `addressCountry` StaticCountry 3 (code `at`).
+  `GET /ReceiptGuidance/forAllAccounts` answers 500 "Chart of account SKRAT is unknown!".
+  `GET /TaxRule` lists the same German rules (`countryClient` StaticCountry 1) as on a German
+  account; the positions of that account carry the Austrian rates 20 and 10 % besides 0 %.
+- **Sources:** recorded 2026-12-01, live Austrian account, bookkeeping system 1.0 (manual GET
+  requests, not `pnpm fixtures:record`).
+- **Impact:** `fetchAccountSettings` reads `skrat` as country `AT` (`countryOfChart`);
+  `sevdesk_account_info` reports it. The features that apply German tax law refuse an Austrian
+  account with a `blocked` error before sending anything (`refuseAustrianAccount`, issue #10):
+  `sevdesk_vat_summary`, `sevdesk_tax_rule_suggest`, the `vat` and `reverse_charge` audits, the
+  e-invoice preflight, drafts and vouchers with tax rules; the e-invoice parse marks its voucher
+  suggestion as blocking. `sevdesk_reference_lookup kind=receipt_guidance` turns the 500 into
+  that refusal on an Austrian account. ReceiptGuidance rate words for 10, 12, 13 and 20 % are
+  mapped by analogy (`TEN`, `TWELVE`, `THIRTEEN`, `TWENTY`), not seen.
+- **Test:** `test/unit/domain/account-settings.test.ts` ("Austrian accounts (chart of accounts
+  skrAt, issue #10)"); `test/unit/tools/austria.test.ts`.

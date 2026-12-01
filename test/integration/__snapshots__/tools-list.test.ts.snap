@@ -2,6 +2,17 @@
 
 exports[`advertises additive output keys, countries and lookup paging 1`] = `
 {
+  "sevdesk_account_info": {
+    "/properties/country": {
+      "description": "Whose tax law the account follows, from the chart of accounts: DE (SKR03/SKR04) or AT (skrAt); unknown when sevDesk did not say. On AT accounts the features built on German tax law (VAT summary, tax rule checks, tax-rule drafts and vouchers) are refused.",
+      "enum": [
+        "DE",
+        "AT",
+        "unknown",
+      ],
+      "type": "string",
+    },
+  },
   "sevdesk_api_get": {
     "/properties/hasMore": {
       "description": "More rows may follow: call again with offset = nextOffset. False for single records and for endpoints that ignore limit.",

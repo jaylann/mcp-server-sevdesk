@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 
-import { loadAccountSettings } from "../../domain/account-settings.js";
+import { loadAccountSettings, refuseAustrianAccount } from "../../domain/account-settings.js";
 import { type AccountDatevList, loadAccountsDatev } from "../../domain/accounts-datev.js";
 import { costCentreFilterInputShape } from "../../domain/cost-centres.js";
 import { paymentsInPeriod } from "../../domain/reconciliation/transaction-log.js";
@@ -92,6 +92,7 @@ export const vatSummaryTool = defineTool({
       cacheOwner: ctx.config,
       signal: ctx.signal,
     });
+    refuseAustrianAccount(settings, "The VAT summary (UStVA boxes, ZM)");
     // The account list finds the import VAT account by its number (Kz 62); see `import-vat.ts`.
     const accounts = await loadAccounts(ctx);
     const report = await vatSummary(

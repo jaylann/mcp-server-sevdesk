@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { loadAccountSettings, refuseAustrianAccount } from "../../domain/account-settings.js";
 import { cleanText, compact } from "../../domain/common.js";
 import {
   customFieldSettingDtoSchema,
@@ -446,11 +447,21 @@ type LookupArgs = z.output<typeof referenceLookupTool.input>;
  * paged. `total` counts all accounts, `matched` those that pass the filters.
  */
 async function lookupReceiptGuidance(args: LookupArgs, ctx: ToolContext): Promise<LookupOutput> {
-  const list = await loadReceiptGuidance(
-    ctx.client,
-    { kind: "all" },
-    { cacheOwner: ctx.config, signal: ctx.signal },
-  );
+  const options = { cacheOwner: ctx.config, signal: ctx.signal };
+  let list: Awaited<ReturnType<typeof loadReceiptGuidance>>;
+  try {
+    list = await loadReceiptGuidance(ctx.client, { kind: "all" }, options);
+  } catch (error) {
+    // sevDesk answers an Austrian account (chart skrAt) 500 "Chart of account SKRAT is unknown!"
+    // (recorded 2026-12-01): say why instead of reporting a sevDesk server error.
+    if (error instanceof SevdeskError && error.kind === "server") {
+      refuseAustrianAccount(
+        await loadAccountSettings(ctx.client, options),
+        "sevDesk's Kontierungshilfe (receipt guidance)",
+      );
+    }
+    throw error;
+  }
   const keep = matcher(args.query);
   const matches = list.guides.filter(
     (guide) =>
