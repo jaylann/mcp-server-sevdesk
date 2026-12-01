@@ -1,7 +1,11 @@
 import { z } from "zod";
 
 import type { Config } from "../../config.js";
-import { loadAccountSettings, taxRegimeOf } from "../../domain/account-settings.js";
+import {
+  type AccountCountry,
+  loadAccountSettings,
+  taxRegimeOf,
+} from "../../domain/account-settings.js";
 import { loadSystemVersion, type SystemVersion } from "../../domain/bookkeeping-system.js";
 import { listUsers, userDtoSchema } from "../../domain/users.js";
 import { type Tier, TIERS } from "../../safety/tiers.js";
@@ -21,7 +25,14 @@ const output = z.object({
   chartOfAccounts: z
     .string()
     .optional()
-    .describe("Chart of accounts (Kontenrahmen), e.g. skr03 or skr04."),
+    .describe("Chart of accounts (Kontenrahmen), e.g. skr03, skr04 or skrat (Austria)."),
+  country: z
+    .enum(["DE", "AT", "unknown"])
+    .describe(
+      "Whose tax law the account follows, from the chart of accounts: DE (SKR03/SKR04) or AT " +
+        "(skrAt); unknown when sevDesk did not say. On AT accounts the features built on German " +
+        "tax law (VAT summary, tax rule checks, tax-rule drafts and vouchers) are refused.",
+    ),
   users: z.array(userDtoSchema).describe("sevDesk users (SevUser)."),
   usersTotal: z.number().int(),
   server: z
@@ -44,7 +55,8 @@ export const accountInfoTool = defineTool({
     "Overview of the connected sevDesk account and of this server's permissions. Call it first " +
     "in a session to orient yourself: it returns the bookkeeping system version (1.0 or " +
     "'Update 2.0', which decides whether documents use taxRule or taxType), the VAT regulation " +
-    "(regular or Kleinunternehmer, which decides the tax rules) and chart of accounts, the sevDesk users " +
+    "(regular or Kleinunternehmer, which decides the tax rules), chart of accounts and country " +
+    "(DE or AT: Austrian accounts cannot use the German tax features), the sevDesk users " +
     "(Benutzer; their ids are needed as contactPerson on invoices, orders and credit notes) and " +
     "which permission tiers (read, write, commit, external), toolsets, dry-run and confirmation " +
     "mode are active, so you know what you may do before you try.",
@@ -70,6 +82,7 @@ export const accountInfoTool = defineTool({
       }),
     ]);
     const regime: RegimeInfo = taxRegimeOf(settings) ?? "unknown";
+    const country: AccountCountry | "unknown" = settings?.country ?? "unknown";
     const allowedTiers = TIERS.filter((tier) => ctx.config.allowedTiers.has(tier));
     const data = {
       bookkeepingSystemVersion: version,
@@ -77,6 +90,7 @@ export const accountInfoTool = defineTool({
       ...(settings?.chartOfAccounts === undefined
         ? {}
         : { chartOfAccounts: settings.chartOfAccounts }),
+      country,
       users: [...users.items],
       usersTotal: users.total,
       server: {
@@ -86,12 +100,13 @@ export const accountInfoTool = defineTool({
         dryRun: ctx.config.dryRun,
         confirmMode: ctx.config.confirm,
       },
-      notes: accountNotes(version, regime, allowedTiers, ctx.config),
+      notes: accountNotes(version, regime, country, allowedTiers, ctx.config),
     };
     return {
       data,
       summary:
-        `sevDesk bookkeeping system ${version}, ${REGIME_SUMMARY[regime]}, ` +
+        `sevDesk bookkeeping system ${version}, ${country === "AT" ? "Austrian account, " : ""}` +
+        `${REGIME_SUMMARY[regime]}, ` +
         `${plural(users.total, "user")}; allowed tiers: ${allowedTiers.join(", ")}.`,
     };
   },
@@ -118,10 +133,18 @@ const REGIME_NOTES: Readonly<Record<RegimeInfo, string>> = {
     "whether a tax rule fits the account; their previews say so.",
 };
 
+const AUSTRIA_NOTE =
+  "Austrian account (chart of accounts skrAt): VAT rates are 20, 13 and 10 % (Austrian UStG). " +
+  "This server applies German tax law, so sevdesk_vat_summary, the vat and reverse_charge " +
+  "audits, sevdesk_tax_rule_suggest, the e-invoice preflight and the receipt guidance are " +
+  "refused, and so are drafts and vouchers with tax rules. Reading documents, contacts, bank " +
+  "accounts and transactions works; amounts are as sevDesk stores them.";
+
 /** Trusted guidance sentences; no upstream text. */
 function accountNotes(
   version: SystemVersion,
   regime: RegimeInfo,
+  country: AccountCountry | "unknown",
   allowedTiers: readonly Tier[],
   config: Pick<Config, "readOnly" | "dryRun" | "confirm">,
 ): string[] {
@@ -131,7 +154,7 @@ function accountNotes(
         "sevdesk_reference_lookup kind=tax_rules), positions an accountDatev."
       : "Bookkeeping system 1.0: documents use taxType (default, eu, noteu, ss) instead of " +
         "taxRule.",
-    REGIME_NOTES[regime],
+    country === "AT" ? AUSTRIA_NOTE : REGIME_NOTES[regime],
   ];
   if (allowedTiers.length === 1) {
     notes.push(

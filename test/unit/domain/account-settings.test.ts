@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   ACCOUNT_SETTINGS_TTL_MS,
   clearAccountSettingsCache,
+  countryOfChart,
   fetchAccountSettings,
   loadAccountCompany,
   loadAccountSettings,
+  refuseAustrianAccount,
   taxRegimeOf,
 } from "../../../src/domain/account-settings.js";
 import { SevdeskError, type SevdeskErrorKind } from "../../../src/sevdesk/errors.js";
@@ -44,6 +46,7 @@ describe("fetchAccountSettings (GET /SevClient, undocumented)", () => {
     await expect(fetchAccountSettings(client)).resolves.toEqual({
       smallBusiness: false,
       chartOfAccounts: "skr04",
+      country: "DE",
     });
     expect(client.calls).toMatchObject([{ method: "GET", path: "/SevClient", sideEffect: false }]);
   });
@@ -59,7 +62,7 @@ describe("fetchAccountSettings (GET /SevClient, undocumented)", () => {
       fetchAccountSettings(
         new FakeSevdeskClient([body({ smallSettlement: 1, chartOfAccounts: " SKR03 " })]),
       ),
-    ).resolves.toEqual({ smallBusiness: true, chartOfAccounts: "skr03" });
+    ).resolves.toEqual({ smallBusiness: true, chartOfAccounts: "skr03", country: "DE" });
     await expect(
       fetchAccountSettings(
         new FakeSevdeskClient([body([{ ...recorded, smallSettlement: false }, { x: 1 }])]),
@@ -267,5 +270,55 @@ describe("taxRegimeOf", () => {
     expect(taxRegimeOf({ smallBusiness: true })).toBe("small_business");
     expect(taxRegimeOf({ smallBusiness: false, chartOfAccounts: "skr04" })).toBe("regular");
     expect(taxRegimeOf(undefined)).toBeUndefined();
+  });
+});
+
+describe("Austrian accounts (chart of accounts skrAt, issue #10)", () => {
+  const austria: FakeRoute = {
+    path: "/SevClient",
+    response: { fixture: "meta/sev-client-austria.json" },
+  };
+
+  it("reads the recorded Austrian chart as country AT", async () => {
+    await expect(fetchAccountSettings(new FakeSevdeskClient([austria]))).resolves.toEqual({
+      smallBusiness: false,
+      chartOfAccounts: "skrat",
+      country: "AT",
+    });
+  });
+
+  it("maps the known charts and leaves others without a country", () => {
+    expect(countryOfChart("skr03")).toBe("DE");
+    expect(countryOfChart("skr04")).toBe("DE");
+    expect(countryOfChart("skrat")).toBe("AT");
+    expect(countryOfChart("skr07")).toBeUndefined();
+    expect(countryOfChart(undefined)).toBeUndefined();
+    expect(countryOfChart("constructor")).toBeUndefined();
+  });
+
+  it("refuses German-law features on an Austrian account only", () => {
+    let error: unknown;
+    try {
+      refuseAustrianAccount(
+        { smallBusiness: false, chartOfAccounts: "skrat", country: "AT" },
+        "The VAT summary",
+      );
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(SevdeskError);
+    expect((error as SevdeskError).kind).toBe("blocked");
+    expect((error as SevdeskError).message).toMatch(
+      /^This is an Austrian sevDesk account \(chart of accounts skrAt\)\. The VAT summary applies German tax law/,
+    );
+    expect(() => {
+      refuseAustrianAccount({ smallBusiness: false, country: "DE" }, "The VAT summary");
+    }).not.toThrow();
+    expect(() => {
+      refuseAustrianAccount({ smallBusiness: false }, "x");
+    }).not.toThrow();
+    expect(() => {
+      refuseAustrianAccount(undefined, "x");
+    }).not.toThrow();
   });
 });

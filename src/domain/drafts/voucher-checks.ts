@@ -32,7 +32,12 @@ import { SevdeskError } from "../../sevdesk/errors.js";
 import { sevdeskPath, toSevdeskId } from "../../sevdesk/paths.js";
 import { getBookkeepingSystemVersion } from "../../sevdesk/system-version.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
-import { loadAccountSettings, type TaxRegime, taxRegimeOf } from "../account-settings.js";
+import {
+  loadAccountSettings,
+  refuseAustrianAccount,
+  type TaxRegime,
+  taxRegimeOf,
+} from "../account-settings.js";
 import {
   type AccountDatevList,
   findAccountDatev,
@@ -129,14 +134,20 @@ export async function assertUpdate2(
   );
 }
 
-/** The account's VAT regulation through the cache; `undefined` when it cannot be read. */
+/**
+ * The account's VAT regulation through the cache; `undefined` when it cannot be read. Refuses an
+ * Austrian account: the tax rules and booking accounts below follow German law (issue #10).
+ */
 export async function voucherRegime(
   client: SevdeskClient,
   options: VoucherCallOptions,
 ): Promise<TaxRegime | undefined> {
-  return taxRegimeOf(
-    await loadAccountSettings(client, { cacheOwner: options.cacheOwner, signal: options.signal }),
-  );
+  const settings = await loadAccountSettings(client, {
+    cacheOwner: options.cacheOwner,
+    signal: options.signal,
+  });
+  refuseAustrianAccount(settings, "Writing a voucher (Beleg) with tax rules");
+  return taxRegimeOf(settings);
 }
 
 // ---------------------------------------------------------------------------------------------

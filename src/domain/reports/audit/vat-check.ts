@@ -30,7 +30,12 @@
  * suppliers abroad, where the rates decide.
  */
 import { SevdeskError } from "../../../sevdesk/errors.js";
-import { loadAccountSettings, type TaxRegime, taxRegimeOf } from "../../account-settings.js";
+import {
+  loadAccountSettings,
+  refuseAustrianAccount,
+  type TaxRegime,
+  taxRegimeOf,
+} from "../../account-settings.js";
 import { type AccountDatevList, loadAccountsDatev } from "../../accounts-datev.js";
 import { compare, isZero } from "../../money.js";
 import { importVatAccountIds, isImportVat } from "../import-vat.js";
@@ -574,6 +579,7 @@ async function runVatCheck(context: AuditCheckContext): Promise<AuditCheckResult
     cacheOwner: context.cacheOwner,
     signal: options.signal,
   });
+  refuseAustrianAccount(settings, "The vat audit (UStG)");
   const regime = taxRegimeOf(settings);
   const listed = await listDocumentHeaders(
     client,
