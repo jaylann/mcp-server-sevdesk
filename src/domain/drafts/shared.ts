@@ -16,7 +16,12 @@
 import { SevdeskError } from "../../sevdesk/errors.js";
 import { getBookkeepingSystemVersion, type SystemVersion } from "../../sevdesk/system-version.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
-import { loadAccountSettings, type TaxRegime, taxRegimeOf } from "../account-settings.js";
+import {
+  loadAccountSettings,
+  refuseAustrianAccount,
+  type TaxRegime,
+  taxRegimeOf,
+} from "../account-settings.js";
 import { cleanText, currencyCode } from "../common.js";
 import type { ContactDetails } from "../contacts.js";
 import type { PositionRecord } from "../document-positions.js";
@@ -102,14 +107,20 @@ export interface TaxOptions {
     | undefined;
 }
 
-/** The account's regime (`undefined` when it cannot be read), read through the cache. */
+/**
+ * The account's regime (`undefined` when it cannot be read), read through the cache. Refuses an
+ * Austrian account: the tax rule checks below follow German law (issue #10).
+ */
 async function accountRegime(
   client: SevdeskClient,
   options: DraftCallOptions,
 ): Promise<TaxRegime | undefined> {
-  return taxRegimeOf(
-    await loadAccountSettings(client, { cacheOwner: options.cacheOwner, signal: options.signal }),
-  );
+  const settings = await loadAccountSettings(client, {
+    cacheOwner: options.cacheOwner,
+    signal: options.signal,
+  });
+  refuseAustrianAccount(settings, "Writing a document with tax rules");
+  return taxRegimeOf(settings);
 }
 
 // ---------------------------------------------------------------------------------------------

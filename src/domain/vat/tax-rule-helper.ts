@@ -15,7 +15,12 @@ import { z } from "zod";
 
 import { SevdeskError } from "../../sevdesk/errors.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
-import { loadAccountSettings, type TaxRegime, taxRegimeOf } from "../account-settings.js";
+import {
+  loadAccountSettings,
+  refuseAustrianAccount,
+  type TaxRegime,
+  taxRegimeOf,
+} from "../account-settings.js";
 import { compact } from "../common.js";
 import type { ContactDto } from "../contacts.js";
 import type { CountryReadOptions } from "../country-codes.js";
@@ -140,9 +145,12 @@ export async function suggestTaxRule(
   input: TaxRuleHelperInput,
   options: CountryReadOptions,
 ): Promise<TaxRuleSuggestion> {
-  const regime = taxRegimeOf(
-    await loadAccountSettings(client, { cacheOwner: options.cacheOwner, signal: options.signal }),
-  );
+  const settings = await loadAccountSettings(client, {
+    cacheOwner: options.cacheOwner,
+    signal: options.signal,
+  });
+  refuseAustrianAccount(settings, "The tax rule suggestion (UStG tax rules)");
+  const regime = taxRegimeOf(settings);
   const contact =
     input.contactId === undefined ? undefined : await loadContact(client, input.contactId, options);
 

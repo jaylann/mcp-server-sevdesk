@@ -36,6 +36,7 @@ import {
   type AccountCompany,
   loadAccountCompany,
   loadAccountSettings,
+  refuseAustrianAccount,
   taxRegimeOf,
 } from "../account-settings.js";
 import { statusDtoSchema } from "../common.js";
@@ -148,6 +149,7 @@ export async function preflightInvoice(
 
   const settingsOptions = { cacheOwner: options.cacheOwner, signal };
   const settings = await loadAccountSettings(client, settingsOptions);
+  refuseAustrianAccount(settings, "The e-invoice preflight (XRechnung, ZUGFeRD, §14 UStG)");
   const company = await loadAccountCompany(client, settingsOptions);
   const [positions, units, contact] = await Promise.all([
     listDocumentPositions(

@@ -419,7 +419,7 @@ describe("sevdesk_reference_lookup kind=receipt_guidance", () => {
               {
                 accountDatevId: 1,
                 accountNumber: "4400",
-                allowedTaxRules: [{ id: 1, name: "USTPFL_UMS_EINN", taxRates: ["TWELVE"] }],
+                allowedTaxRules: [{ id: 1, name: "USTPFL_UMS_EINN", taxRates: ["ELEVEN"] }],
                 allowedReceiptTypes: ["REVENUE"],
               },
             ],
@@ -428,7 +428,7 @@ describe("sevdesk_reference_lookup kind=receipt_guidance", () => {
       },
     ]);
     expect(result.data.receiptGuidance?.[0]?.taxRules).toEqual([
-      { id: 1, code: "USTPFL_UMS_EINN", taxRates: [], unknownTaxRates: ["TWELVE"] },
+      { id: 1, code: "USTPFL_UMS_EINN", taxRates: [], unknownTaxRates: ["ELEVEN"] },
     ]);
     expect(result.data.truncated).toBe(true);
     expect(result.data.hasMore).toBe(false);
