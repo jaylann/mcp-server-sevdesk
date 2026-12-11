@@ -1,0 +1,44 @@
+{
+  "_provenance": {
+    "source": "recorded",
+    "ref": "GET /TaxSet on a live Austrian sevDesk account (read only)",
+    "date": "2026-12-11",
+    "systemVersion": "1.0",
+    "note": "The recorded account has one tax set: 0 %, text \"Steuerschuldnerschaft des Leistungsempfängers mit Sitz in der EU\", code and taxSetCode null, used as taxType custom on its reverse-charge orders and invoices. Reduced to the fields the server reads plus text; ids and timestamps fake. The 20 % and the inactive 0 % rows are illustrative (not recorded) so tests can show that only an active, visible 0 % set counts."
+  },
+  "status": 200,
+  "body": {
+    "objects": [
+      {
+        "id": "7001",
+        "objectName": "TaxSet",
+        "text": "Steuerschuldnerschaft des Leistungsempfängers mit Sitz in der EU",
+        "taxRate": "0",
+        "code": null,
+        "taxSetCode": null,
+        "active": "1",
+        "hidden": "0"
+      },
+      {
+        "id": "7002",
+        "objectName": "TaxSet",
+        "text": "Normalsteuersatz",
+        "taxRate": "20",
+        "code": null,
+        "taxSetCode": null,
+        "active": "1",
+        "hidden": "0"
+      },
+      {
+        "id": "7003",
+        "objectName": "TaxSet",
+        "text": "Alter Steuersatz",
+        "taxRate": "0",
+        "code": null,
+        "taxSetCode": null,
+        "active": "0",
+        "hidden": "0"
+      }
+    ]
+  }
+}

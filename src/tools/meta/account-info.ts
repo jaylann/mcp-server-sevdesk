@@ -31,7 +31,8 @@ const output = z.object({
     .describe(
       "Whose tax law the account follows, from the chart of accounts: DE (SKR03/SKR04) or AT " +
         "(skrAt); unknown when sevDesk did not say. On AT accounts the features built on German " +
-        "tax law (VAT summary, tax rule checks, tax-rule drafts and vouchers) are refused.",
+        "tax law (VAT summary, tax rule checks, vouchers) are refused; sales drafts map tax " +
+        "rules to Austrian rates (bookkeeping 1.0).",
     ),
   users: z.array(userDtoSchema).describe("sevDesk users (SevUser)."),
   usersTotal: z.number().int(),
@@ -135,10 +136,12 @@ const REGIME_NOTES: Readonly<Record<RegimeInfo, string>> = {
 
 const AUSTRIA_NOTE =
   "Austrian account (chart of accounts skrAt): VAT rates are 20, 13 and 10 % (Austrian UStG). " +
-  "This server applies German tax law, so sevdesk_vat_summary, the vat and reverse_charge " +
-  "audits, sevdesk_tax_rule_suggest, the e-invoice preflight and the receipt guidance are " +
-  "refused, and so are drafts and vouchers with tax rules. Reading documents, contacts, bank " +
-  "accounts and transactions works; amounts are as sevDesk stores them.";
+  "Offers, invoices and credit notes (bookkeeping 1.0) take taxRuleId 1 (domestic, 0, 10, 13 " +
+  "or 20 %), 21 (reverse charge to EU businesses, 0 %), 3 (intra-community supply of goods), 2 " +
+  "or 17 (customers outside the EU) or 11 (Kleinunternehmer); the server writes the matching " +
+  "1.0 tax type. sevdesk_vat_summary, the vat and reverse_charge audits, " +
+  "sevdesk_tax_rule_suggest, the e-invoice preflight, the receipt guidance and vouchers apply " +
+  "German law and are refused. Reading works; amounts are as sevDesk stores them.";
 
 /** Trusted guidance sentences; no upstream text. */
 function accountNotes(

@@ -5673,9 +5673,30 @@ transaction>], "objectToDelete": <the account>}, "responseCode": 200, "exception
   `sevdesk_account_info` reports it. The features that apply German tax law refuse an Austrian
   account with a `blocked` error before sending anything (`refuseAustrianAccount`, issue #10):
   `sevdesk_vat_summary`, `sevdesk_tax_rule_suggest`, the `vat` and `reverse_charge` audits, the
-  e-invoice preflight, drafts and vouchers with tax rules; the e-invoice parse marks its voucher
+  e-invoice preflight, vouchers, and sales drafts on Update 2.0 (on 1.0 see D-148); the e-invoice parse marks its voucher
   suggestion as blocking. `sevdesk_reference_lookup kind=receipt_guidance` turns the 500 into
   that refusal on an Austrian account. ReceiptGuidance rate words for 10, 12, 13 and 20 % are
   mapped by analogy (`TEN`, `TWELVE`, `THIRTEEN`, `TWENTY`), not seen.
 - **Test:** `test/unit/domain/account-settings.test.ts` ("Austrian accounts (chart of accounts
   skrAt, issue #10)"); `test/unit/tools/austria.test.ts`.
+
+### D-148: Austrian 1.0 accounts: sales documents carry `taxType` and the account's own tax set
+
+- **Status:** Open. **Evidence:** recorded.
+- **Spec says:** On bookkeeping system 1.0 documents carry `taxType` (`default`, `eu`, `noteu`,
+  `custom`, `ss`); `custom` needs a `taxSet`. The spec lists German tax rules only.
+- **Actual behavior:** Recorded on 2026-12-11 (read only) on the live Austrian 1.0 account of
+  D-147. Its orders and invoices carry `taxType` `default` (domestic, positions at 20 or
+  0 %), `custom` with the account's single tax set (0 %, "Steuerschuldnerschaft des
+  Leistungsempfängers mit Sitz in der EU", `code` and `taxSetCode` null; reverse charge to EU
+  business customers) or `noteu` (customers outside the EU, 0 %); never `taxRule`.
+- **Sources:** recorded 2026-12-11, live Austrian account, bookkeeping system 1.0 (manual GET
+  requests of `/Order`, `/OrderPos`, `/Invoice`, `/InvoicePos`, `/TaxSet`).
+- **Impact:** On an Austrian 1.0 account the sales draft tools (orders, invoices, credit notes,
+  recurring invoice templates) map the tax rule to that tax type with Austrian rates
+  (`src/domain/drafts/austria.ts`): rule 1 → `default` (0, 10, 13, 20 %), 21 → `custom` with the
+  account's only active, visible 0 % tax set (refused when there is none or more than one), 3 →
+  `eu`, 2 and 17 → `noteu`, 11 → `ss`; other rules are refused as German law. A stored `custom`
+  draft keeps its tax set. Austrian accounts on Update 2.0 stay refused. Vouchers stay refused
+  (D-147). Writes were checked as dry runs only: no Austrian draft was saved while recording.
+- **Test:** `test/unit/tools/drafts/austria-drafts.test.ts`; `test/unit/tools/austria.test.ts`.

@@ -136,9 +136,19 @@ describe("German-law features are refused on an Austrian account", () => {
     expect(error.message).toContain("Kontierungshilfe");
   });
 
-  it("an invoice draft with tax rules (nothing is sent)", async () => {
+  it("an invoice draft on Update 2.0 (Austrian 2.0 accounts were not seen; nothing is sent)", async () => {
     const fake = new FakeSevdeskClient(withRoutes(invoiceCreateRoutes, AUSTRIA));
-    await blocked(prepareWrite(invoiceCreateDraftTool, invoiceCreateArgs, fake), fake);
+    await blocked(
+      prepareWrite(
+        invoiceCreateDraftTool,
+        {
+          ...invoiceCreateArgs,
+          positions: [{ name: "X", quantity: 1, unitPrice: "1", taxRate: 20 }],
+        },
+        fake,
+      ),
+      fake,
+    );
   });
 
   it("a voucher with tax rules", async () => {
