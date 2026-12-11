@@ -1,0 +1,31 @@
+{
+  "_provenance": {
+    "source": "recorded",
+    "ref": "GET /SevClient on a live Austrian sevDesk account (read only)",
+    "date": "2026-12-01",
+    "systemVersion": "1.0",
+    "note": "Austrian account on bookkeeping system 1.0: chartOfAccounts \"skrAt\" (mixed case as recorded), accountingChart 1, accountingSystem 3, addressCountry StaticCountry 3 (code \"at\"), smallSettlement \"0\". Reduced to the fields the server reads; keys and scalar types as recorded, every value that identifies the account or company replaced by fake data. The same account answers GET /ReceiptGuidance/forAllAccounts with 500 \"Chart of account SKRAT is unknown!\"."
+  },
+  "status": 200,
+  "body": {
+    "objects": [
+      {
+        "id": "9003",
+        "objectName": "SevClient",
+        "additionalInformation": null,
+        "name": "Musterfirma GmbH",
+        "status": "1000",
+        "contactEmail": "buchhaltung@example.at",
+        "vatNumber": "ATU00000000",
+        "smallSettlement": "0",
+        "type": "TRIAL",
+        "taxNumber": null,
+        "chartOfAccounts": "skrAt",
+        "accountingChart": { "id": "1", "objectName": "AccountingChart" },
+        "accountingSystem": { "id": "3", "objectName": "AccountingSystem" },
+        "addressCountry": { "id": "3", "objectName": "StaticCountry" },
+        "defaultCurrency": "EUR"
+      }
+    ]
+  }
+}

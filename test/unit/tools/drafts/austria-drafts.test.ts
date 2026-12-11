@@ -1,0 +1,242 @@
+/**
+ * Sales drafts on an Austrian sevDesk account (chart skrAt) on bookkeeping system 1.0 (issue #10):
+ * tax rules map to the 1.0 tax types the account's own documents carry, with Austrian rates
+ * (0, 10, 13, 20 %): `default` for domestic sales, `custom` with the account's 0 % tax set for
+ * reverse charge to EU business customers, `noteu` for customers outside the EU. German-only
+ * rules, German rates and Update 2.0 are refused before anything is sent.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AUSTRIAN_DRAFT_WARNING } from "../../../../src/domain/drafts/austria.js";
+import { SevdeskError } from "../../../../src/sevdesk/errors.js";
+import { invoiceCreateDraftTool } from "../../../../src/tools/invoices/draft-create.js";
+import { orderCreateDraftTool } from "../../../../src/tools/orders/draft-create.js";
+import { orderUpdateDraftTool } from "../../../../src/tools/orders/draft-update.js";
+import type { AnyWriteToolDefinition } from "../../../../src/tools/types.js";
+import { type FakeRoute, FakeSevdeskClient, loadFixture } from "../../../helpers/fake-client.js";
+import { prepareWrite } from "../../../helpers/write-tools.js";
+import {
+  invoiceCreateRoutes,
+  orderCreateRoutes,
+  orderUpdateRoutes,
+  version1Route,
+  withRoutes,
+} from "./routes.js";
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-11T12:00:00+01:00") });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const AUSTRIA: FakeRoute = {
+  path: "/SevClient",
+  response: { fixture: "meta/sev-client-austria.json" },
+};
+const TAX_SETS: FakeRoute = {
+  path: "/TaxSet",
+  response: { fixture: "meta/tax-sets-austria.json" },
+};
+
+/** An Austrian 1.0 account in front of `routes`. */
+function austrian(routes: readonly FakeRoute[], ...extra: FakeRoute[]): FakeRoute[] {
+  return withRoutes(routes, AUSTRIA, version1Route, TAX_SETS, ...extra);
+}
+
+const offerAt20 = {
+  contactId: 1001,
+  type: "offer",
+  positions: [
+    { name: "Entwicklung", quantity: 3, unitPrice: "10.00", taxRate: 20 },
+    { name: "Bauteile", quantity: 1, unitPrice: "25.00", taxRate: 10 },
+  ],
+};
+
+interface Prepared {
+  readonly preview: { readonly warnings: readonly string[]; readonly facts: readonly unknown[] };
+  readonly state: { readonly body: Record<string, Record<string, unknown> & unknown[]> };
+}
+
+async function plan(tool: AnyWriteToolDefinition, args: unknown, routes: readonly FakeRoute[]) {
+  const client = new FakeSevdeskClient(routes);
+  const prepared = (await prepareWrite(tool, args, client)) as Prepared;
+  expect(client.writes()).toEqual([]);
+  return { client, prepared };
+}
+
+async function refusal(
+  tool: AnyWriteToolDefinition,
+  args: unknown,
+  routes: readonly FakeRoute[],
+): Promise<SevdeskError> {
+  const client = new FakeSevdeskClient(routes);
+  const error: unknown = await prepareWrite(tool, args, client).catch((thrown: unknown) => thrown);
+  expect(error).toBeInstanceOf(SevdeskError);
+  expect(client.writes()).toEqual([]);
+  return error as SevdeskError;
+}
+
+describe("offers (sevdesk_order_create_draft) on an Austrian 1.0 account", () => {
+  it("writes domestic sales as taxType default with Austrian rates and texts", async () => {
+    const { prepared } = await plan(orderCreateDraftTool, offerAt20, austrian(orderCreateRoutes));
+    const order = prepared.state.body["order"] as Record<string, unknown>;
+    expect(order).toMatchObject({
+      taxType: "default",
+      taxRate: 0,
+      taxText: "Umsatzsteuerpflichtige Umsätze (Österreich)",
+      smallSettlement: false,
+    });
+    expect(order).not.toHaveProperty("taxRule");
+    expect(order).not.toHaveProperty("taxSet");
+    const positions = prepared.state.body["orderPosSave"] as unknown as Record<string, unknown>[];
+    expect(positions.map((position) => position["taxRate"])).toEqual([20, 10]);
+    expect(prepared.preview.warnings).toContain(AUSTRIAN_DRAFT_WARNING);
+  });
+
+  it("refuses German rates with the Austrian ones in the message", async () => {
+    const error = await refusal(
+      orderCreateDraftTool,
+      {
+        ...offerAt20,
+        positions: [{ name: "Beratung", quantity: 1, unitPrice: "10", taxRate: 19 }],
+      },
+      austrian(orderCreateRoutes),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("Tax rule 1 allows 0, 10, 13, 20 %.");
+  });
+
+  it("writes reverse charge (rule 21) as taxType custom with the account's 0 % tax set", async () => {
+    const { client, prepared } = await plan(
+      orderCreateDraftTool,
+      {
+        ...offerAt20,
+        taxRuleId: 21,
+        positions: [{ name: "Entwicklung", quantity: 1, unitPrice: "100.00" }],
+      },
+      austrian(orderCreateRoutes),
+    );
+    expect(prepared.state.body["order"]).toMatchObject({
+      taxType: "custom",
+      taxSet: { id: 7001, objectName: "TaxSet" },
+      taxRate: 0,
+      taxText: "Übergang der Steuerschuld auf den Leistungsempfänger (Reverse Charge)",
+    });
+    expect(client.callsTo("/TaxSet")).toHaveLength(1);
+  });
+
+  it("refuses reverse charge when the account has no single 0 % tax set", async () => {
+    const two = loadFixture("meta/tax-sets-austria.json").body as {
+      objects: Record<string, unknown>[];
+    };
+    const error = await refusal(
+      orderCreateDraftTool,
+      { ...offerAt20, taxRuleId: 21, positions: [{ name: "X", quantity: 1, unitPrice: "1" }] },
+      withRoutes(orderCreateRoutes, AUSTRIA, version1Route, {
+        path: "/TaxSet",
+        response: {
+          body: { objects: [...two.objects, { ...two.objects[0], id: "7004", text: "Kopie" }] },
+        },
+      }),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("2 active 0 % tax sets (ids 7001, 7004)");
+  });
+
+  it("maps customers outside the EU (rule 17) to taxType noteu", async () => {
+    const { prepared } = await plan(
+      orderCreateDraftTool,
+      { ...offerAt20, taxRuleId: 17, positions: [{ name: "X", quantity: 1, unitPrice: "1" }] },
+      austrian(orderCreateRoutes),
+    );
+    expect(prepared.state.body["order"]).toMatchObject({
+      taxType: "noteu",
+      taxText: "Nicht im Inland steuerbare Leistung",
+    });
+  });
+
+  it("refuses a German-only rule", async () => {
+    const error = await refusal(
+      orderCreateDraftTool,
+      { ...offerAt20, taxRuleId: 5, positions: [{ name: "X", quantity: 1, unitPrice: "1" }] },
+      austrian(orderCreateRoutes),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toMatch(
+      /^On this Austrian sevDesk account orders take tax rule 1, 2, 3, 11, 17, 21/,
+    );
+  });
+
+  it("refuses an Austrian account on Update 2.0 (not seen yet)", async () => {
+    const error = await refusal(
+      orderCreateDraftTool,
+      offerAt20,
+      withRoutes(orderCreateRoutes, AUSTRIA, TAX_SETS),
+    );
+    expect(error.kind).toBe("blocked");
+    expect(error.message).toContain("Writing orders on sevDesk Update 2.0");
+  });
+});
+
+describe("other sales drafts on an Austrian 1.0 account", () => {
+  it("invoices use the same mapping", async () => {
+    const { prepared } = await plan(
+      invoiceCreateDraftTool,
+      { contactId: 1001, positions: offerAt20.positions },
+      austrian(invoiceCreateRoutes),
+    );
+    expect(prepared.state.body["invoice"]).toMatchObject({ taxType: "default", taxRate: 0 });
+    expect(prepared.preview.warnings).toContain(AUSTRIAN_DRAFT_WARNING);
+  });
+
+  it("an offer update keeps a stored reverse-charge tax set and checks new rates against it", async () => {
+    const stored = loadFixture("drafts/order-3102-draft.json").body as {
+      objects: Record<string, unknown>[];
+    };
+    const order = {
+      ...stored.objects[0],
+      taxRule: null,
+      taxType: "custom",
+      taxSet: { id: "7001", objectName: "TaxSet" },
+      taxText: "Reverse Charge",
+    };
+    const positions = loadFixture("drafts/order-positions-3102.json").body as {
+      objects: Record<string, unknown>[];
+    };
+    const zeroRated = positions.objects.map((row) => ({ ...row, taxRate: "0" }));
+    const routes = austrian(
+      orderUpdateRoutes,
+      {
+        path: "/Order/3102",
+        query: { embed: "contact" },
+        response: { body: { objects: [order] } },
+      },
+      { path: "/Order/3102", response: { body: { objects: [order] } } },
+      {
+        path: "/OrderPos",
+        query: { "order[id]": 3102 },
+        response: { body: { objects: zeroRated } },
+      },
+    );
+    const { client, prepared } = await plan(
+      orderUpdateDraftTool,
+      { id: 3102, positions: [{ name: "Entwicklung", quantity: 2, unitPrice: "50" }] },
+      routes,
+    );
+    expect(prepared.state.body["order"]).toMatchObject({
+      taxType: "custom",
+      taxSet: { id: 7001, objectName: "TaxSet" },
+    });
+    expect(client.callsTo("/TaxSet")).toHaveLength(0);
+
+    const error = await refusal(
+      orderUpdateDraftTool,
+      { id: 3102, positions: [{ name: "Entwicklung", quantity: 2, unitPrice: "50", taxRate: 20 }] },
+      routes,
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("Tax rule 21 allows 0 %.");
+  });
+});

@@ -81,6 +81,7 @@ import { parseUpstream, zText } from "../../sevdesk/schema.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
 import {
   type AccountCompany,
+  austrianAccountMessage,
   loadAccountCompany,
   loadAccountSettings,
   type TaxRegime,
@@ -290,11 +291,28 @@ export async function planVoucherFromEInvoice(
     contacts,
     ownInvoice,
   };
-  const suggestion = suggestVoucherFields(parsed, inputs);
+  // An Austrian account: the suggested tax rule and booking account follow German law (issue #10).
+  const austrian = settings?.country === "AT";
+  const suggest = (lang?: "de"): EInvoiceVoucherSuggestion => {
+    const suggestion = suggestVoucherFields(parsed, inputs, lang);
+    if (!austrian) return suggestion;
+    const reason =
+      lang === "de"
+        ? AUSTRIAN_ACCOUNT_BLOCKING_DE
+        : `${austrianAccountMessage("Importing an e-invoice as a voucher")}.`;
+    return { ...suggestion, blocking: [reason, ...suggestion.blocking] };
+  };
+  const suggestion = suggest();
   return ctx.includeGermanPreview === true
-    ? { ...suggestion, previewDe: suggestVoucherFields(parsed, inputs, "de") }
+    ? { ...suggestion, previewDe: suggest("de") }
     : suggestion;
 }
+
+/** German blocking reason on an Austrian account (see `austrianAccountMessage`). */
+const AUSTRIAN_ACCOUNT_BLOCKING_DE =
+  "Dies ist ein österreichisches sevDesk-Konto (Kontenrahmen skrAt). Der Import als Beleg " +
+  "wendet deutsches Steuerrecht an, das dieser Server für österreichische Konten noch nicht " +
+  "unterstützt (Issue #10 von mcp-server-sevdesk). Bitte im sevDesk-Webportal erfassen.";
 
 /** Most invoices read when looking for the e-invoice's number. */
 const OWN_INVOICE_LIMIT = 10;
