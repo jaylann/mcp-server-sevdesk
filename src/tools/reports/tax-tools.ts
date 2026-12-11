@@ -19,6 +19,12 @@ import {
 import { MAX_SCAN_DOCUMENTS } from "../../domain/reports/positions-scan.js";
 import { HTTP_REPORT_BUDGET_MS, type ReportRunOptions } from "../../domain/reports/shared.js";
 import {
+  checkU30Account,
+  u30Preview,
+  u30PreviewSchema,
+  u30Sentence,
+} from "../../domain/reports/u30.js";
+import {
   resolvePeriod,
   VAT_BASES,
   vatSummary,
@@ -92,7 +98,10 @@ export const vatSummaryTool = defineTool({
       cacheOwner: ctx.config,
       signal: ctx.signal,
     });
-    refuseAustrianAccount(settings, "The VAT summary (UStVA boxes, ZM)");
+    refuseAustrianAccount(
+      settings,
+      "The VAT summary (UStVA boxes, ZM; use sevdesk_vat_preview_at for the U 30)",
+    );
     // The account list finds the import VAT account by its number (Kz 62); see `import-vat.ts`.
     const accounts = await loadAccounts(ctx);
     const report = await vatSummary(
@@ -190,5 +199,41 @@ async function loadAccounts(ctx: ToolContext): Promise<AccountDatevList | undefi
   }
 }
 
-/** Tax reports, M4: VAT summary (UStVA, ZM) and the EÜR-style profit and loss. */
-export const REPORT_TAX_TOOLS: readonly AnyToolDefinition[] = [vatSummaryTool, profitAndLossTool];
+/** `sevdesk_vat_preview_at`: U 30 preview for Austrian accounts (issue #10). */
+export const vatPreviewAtTool = defineTool({
+  name: "sevdesk_vat_preview_at",
+  title: "Austrian VAT return preview (U 30)",
+  description:
+    "Austrian accounts only (sevdesk_account_info country AT, bookkeeping 1.0): a preview of the " +
+    "Umsatzsteuervoranmeldung (form U 30, 2026) for a month, quarter or year, not a filing. " +
+    "Kz 000 and the rate lines 022 (20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 037 (19 %) from " +
+    "invoices, credit notes and revenue vouchers by sevDesk's 1.0 tax type; 021 and the ZM " +
+    "(services) for the 0 % reverse-charge tax set; 017 and the ZM (goods) for intra-community " +
+    "supplies; 016 Kleinunternehmer; 060 the VAT on expense vouchers; 095 when everything was " +
+    "placed. Exports versus services abroad (noteu) and expense reverse charge are listed apart " +
+    "to place by hand. Accrual (Sollbesteuerung) by supply date; positions are read one by " +
+    `one (up to ${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} documents). Check before filing ` +
+    "via FinanzOnline.",
+  toolset: "reports",
+  tier: "read",
+  annotations: READ_ANNOTATIONS,
+  input: z.strictObject({ ...periodInputShape }),
+  output: u30PreviewSchema,
+  handler: async (args, ctx) => {
+    const period = resolvePeriod(args);
+    const settings = await loadAccountSettings(ctx.client, {
+      cacheOwner: ctx.config,
+      signal: ctx.signal,
+    });
+    await checkU30Account(ctx.client, settings, { cacheOwner: ctx.config, signal: ctx.signal });
+    const report = await u30Preview(ctx.client, { period }, taxReportRunOptions(ctx));
+    return { data: report, summary: u30Sentence(report) };
+  },
+});
+
+/** Tax reports, M4: VAT summary (UStVA, ZM), the Austrian U 30 preview and profit and loss. */
+export const REPORT_TAX_TOOLS: readonly AnyToolDefinition[] = [
+  vatSummaryTool,
+  vatPreviewAtTool,
+  profitAndLossTool,
+];

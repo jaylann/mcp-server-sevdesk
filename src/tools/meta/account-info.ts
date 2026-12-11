@@ -139,7 +139,8 @@ const AUSTRIA_NOTE =
   "Offers, invoices and credit notes (bookkeeping 1.0) take taxRuleId 1 (domestic, 0, 10, 13 " +
   "or 20 %), 21 (reverse charge to EU businesses, 0 %), 3 (intra-community supply of goods), 2 " +
   "or 17 (customers outside the EU) or 11 (Kleinunternehmer); the server writes the matching " +
-  "1.0 tax type. sevdesk_vat_summary, the vat and reverse_charge audits, " +
+  "1.0 tax type. sevdesk_vat_preview_at previews the U 30 (not a filing). " +
+  "sevdesk_vat_summary, the vat and reverse_charge audits, " +
   "sevdesk_tax_rule_suggest, the e-invoice preflight, the receipt guidance and vouchers apply " +
   "German law and are refused. Reading works; amounts are as sevDesk stores them.";
 

@@ -12,7 +12,7 @@ import { invoiceCreateDraftTool } from "../../../src/tools/invoices/draft-create
 import { accountInfoTool } from "../../../src/tools/meta/account-info.js";
 import { referenceLookupTool } from "../../../src/tools/meta/reference-lookup.js";
 import { recordsAuditTool } from "../../../src/tools/reports/audit.js";
-import { vatSummaryTool } from "../../../src/tools/reports/tax-tools.js";
+import { vatPreviewAtTool, vatSummaryTool } from "../../../src/tools/reports/tax-tools.js";
 import { taxRuleSuggestTool } from "../../../src/tools/reports/vat-tools.js";
 import { type FakeRoute, FakeSevdeskClient, testContext } from "../../helpers/fake-client.js";
 import { prepareWrite } from "../../helpers/write-tools.js";
@@ -80,7 +80,9 @@ describe("German-law features are refused on an Austrian account", () => {
       ),
       fake,
     );
-    expect(error.message).toContain("The VAT summary (UStVA boxes, ZM)");
+    expect(error.message).toContain(
+      "The VAT summary (UStVA boxes, ZM; use sevdesk_vat_preview_at for the U 30)",
+    );
     expect(fake.calls.map((call) => call.path)).toEqual(["/SevClient"]);
   });
 
@@ -154,5 +156,46 @@ describe("German-law features are refused on an Austrian account", () => {
   it("a voucher with tax rules", async () => {
     const fake = new FakeSevdeskClient([AUSTRIA]);
     await blocked(voucherRegime(fake, { cacheOwner: {}, files: testContext(fake).files }), fake);
+  });
+});
+
+describe("sevdesk_vat_preview_at (U 30)", () => {
+  const VERSION_1: FakeRoute = {
+    path: "/Tools/bookkeepingSystemVersion",
+    response: { body: { objects: { version: "1.0" } } },
+  };
+  const VERSION_2: FakeRoute = {
+    path: "/Tools/bookkeepingSystemVersion",
+    response: { fixture: "meta/bookkeeping-system-version.json" },
+  };
+  const EMPTY_LISTS: FakeRoute[] = ["/Invoice", "/CreditNote", "/Voucher"].map((path) => ({
+    path,
+    response: { body: { objects: [] } },
+  }));
+  const args = vatPreviewAtTool.input.parse({ year: 2026, month: 11 });
+
+  it("answers on an Austrian 1.0 account", async () => {
+    const fake = new FakeSevdeskClient([AUSTRIA, VERSION_1, ...EMPTY_LISTS]);
+    const result = await vatPreviewAtTool.handler(args, testContext(fake));
+    expect(vatPreviewAtTool.output.parse(result.data)).toEqual(result.data);
+    expect(result.data.lines).toEqual([]);
+    expect(result.summary).toContain("(not a filing)");
+  });
+
+  it("is refused on a German account and on an Austrian account on Update 2.0", async () => {
+    const german = new FakeSevdeskClient([
+      { path: "/SevClient", response: { fixture: "drafts/sev-client.json" } },
+    ]);
+    const notAustrian: unknown = await vatPreviewAtTool
+      .handler(args, testContext(german))
+      .catch((thrown: unknown) => thrown);
+    expect((notAustrian as SevdeskError).kind).toBe("validation");
+
+    const fake = new FakeSevdeskClient([AUSTRIA, VERSION_2]);
+    const error: unknown = await vatPreviewAtTool
+      .handler(args, testContext(fake))
+      .catch((thrown: unknown) => thrown);
+    expect((error as SevdeskError).kind).toBe("blocked");
+    expect((error as SevdeskError).message).toContain("Update 2.0");
   });
 });
