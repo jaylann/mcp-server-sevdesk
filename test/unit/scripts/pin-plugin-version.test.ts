@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { format, resolveConfig } from "prettier";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -233,6 +234,50 @@ describe("releaseVersionProblems", () => {
     };
     expect(releaseVersionProblems(files, packageJson.version, IMAGE)).toEqual([]);
     expect(pinImageTag(files.serverJson, packageJson.version)).toBe(files.serverJson);
+  });
+});
+
+// release-please's JSON updater (extra-files of type json) writes the whole file back with
+// JSON.stringify(…, null, 2), which puts each item of a short array on its own line. A file in
+// any other layout comes back reformatted in the release PR; when Prettier would collapse the
+// arrays again, `format:check` fails there (the 1.7.0 release PR, over server.json's icon sizes).
+// So these files keep release-please's layout, and Prettier skips each one whose layout it would
+// change (.prettierignore).
+describe("JSON files release-please rewrites", () => {
+  const config = z
+    .object({
+      packages: z.object({
+        ".": z.object({
+          "extra-files": z.array(z.object({ type: z.string(), path: z.string() }).loose()),
+        }),
+      }),
+    })
+    .parse(JSON.parse(read("release-please-config.json")));
+  const paths = [
+    ...new Set(
+      config.packages["."]["extra-files"]
+        .filter((file) => file.type === "json")
+        .map((file) => file.path),
+    ),
+  ];
+  const ignored = read(".prettierignore").split("\n");
+
+  it("covers the release metadata", () => {
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "server.json",
+        "plugin/.claude-plugin/plugin.json",
+        "mcpb/manifest.json",
+      ]),
+    );
+  });
+
+  it.each(paths)("%s is laid out exactly as release-please writes it", async (path) => {
+    const text = read(path);
+    expect(text).toBe(`${JSON.stringify(JSON.parse(text), null, 2)}\n`);
+    if (ignored.includes(path)) return;
+    const options = await resolveConfig(join(ROOT, path));
+    expect(await format(text, { ...options, filepath: join(ROOT, path) })).toBe(text);
   });
 });
 
