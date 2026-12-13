@@ -54,7 +54,7 @@ export function isEmailAddress(value: string): boolean {
 
 /** One email address argument, trimmed and checked locally. */
 export const emailAddressInput = z.string().trim().refine(isEmailAddress, {
-  message: "expected one email address such as buchhaltung@example.com (ASCII, no name part)",
+  error: "expected one email address such as buchhaltung@example.com (ASCII, no name part)",
 });
 
 /** The email arguments of the send tools. */

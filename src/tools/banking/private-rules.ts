@@ -125,7 +125,7 @@ function ruleTextInput(what: string) {
     .trim()
     .min(1)
     .max(RULE_TEXT_MAX)
-    .regex(/^[^\r\n]*$/, { message: "expected one line" })
+    .regex(/^[^\r\n]*$/, { error: "expected one line" })
     .optional()
     .describe(
       `${what}, at least ${String(RULE_TEXT_MIN)} letters or digits. Give this or the other ` +

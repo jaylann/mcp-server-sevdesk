@@ -40,10 +40,16 @@ const MARKUP = [
   "../scripts/preview-pages.ts",
 ].map((path) => new URL(path, import.meta.url));
 
-/** The selector of the system's Paper and Ink rules, as the minifier writes them. */
+/** The selector of the system's Paper rules, as the minifier writes them. */
 const PAPER =
   /(?:^|[;,}])((?::root|\[data-theme=paper\]|\[data-theme=tint\])(?:,[^{]*)?)\{([^{}]*)\}/g;
-const INK = ".dark,[data-theme=ink]{";
+/** Every top-level rule without nested blocks: its selector list and its declarations. */
+const RULE = /(?<=^|[;}])([^{};@]+)\{([^{}]*)\}/g;
+/**
+ * The system's alias of the Ink ground. Its light Ink rules list it (alone, or beside the dark
+ * mode's grounds, which share Ink's recipes); no rule of another ground does.
+ */
+const INK_ALIAS = ".dark";
 
 /** Every word in the markup sources: a superset of the classes and attributes the pages use. */
 function markupWords(): ReadonlySet<string> {
@@ -106,17 +112,11 @@ function unread(css: string): string {
   }
 }
 
-/** The declarations of every top-level rule whose selector is exactly `selector`, in order. */
+/** The declarations of every top-level rule whose selector list names `selector`, in order. */
 function blocks(css: string, selector: string): string[] {
-  const found: string[] = [];
-  let at = css.indexOf(selector);
-  while (at !== -1) {
-    const start = at + selector.length;
-    const end = css.indexOf("}", start);
-    found.push(css.slice(start, end));
-    at = css.indexOf(selector, end);
-  }
-  return found;
+  return [...css.matchAll(RULE)]
+    .filter(([, list = ""]) => list.split(",").includes(selector))
+    .map(([, , body = ""]) => body);
 }
 
 /** `#abc` → `#aabbcc`, lower case. */
@@ -154,7 +154,7 @@ export async function buildPageCss(): Promise<PageCss> {
     onDependency: () => undefined,
   });
   const built = optimize(compiler.build([]), { minify: true }).code.trim();
-  const ink = blocks(built, INK);
+  const ink = blocks(built, INK_ALIAS);
   if (ink.length === 0) throw new Error("pages:css: the system's Ink ground was not found");
   const dark = `@media (prefers-color-scheme:dark){:root:not([data-theme]){${ink.join(";")}}}`;
   // The licence line stays; its link goes, as the pages name no URL of another origin.

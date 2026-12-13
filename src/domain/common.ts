@@ -172,7 +172,7 @@ export function cleanText(value: string | undefined, maxLength: number): string 
   return text === undefined ? undefined : trimmedText(sanitizeUntrusted(text, maxLength));
 }
 
-const isoDate = z.string().refine(isIsoDate, { message: "expected a calendar date as YYYY-MM-DD" });
+const isoDate = z.string().refine(isIsoDate, { error: "expected a calendar date as YYYY-MM-DD" });
 
 /** A calendar-date argument, `YYYY-MM-DD` (Europe/Berlin). Add `.describe(...)` per field. */
 export const isoDateInput = isoDate;

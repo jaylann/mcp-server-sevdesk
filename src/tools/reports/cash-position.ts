@@ -32,7 +32,7 @@ export const cashPositionTool = defineTool({
   input: z.strictObject({
     asOf: z
       .string()
-      .refine(isIsoDate, { message: "expected a calendar date as YYYY-MM-DD" })
+      .refine(isIsoDate, { error: "expected a calendar date as YYYY-MM-DD" })
       .optional()
       .describe(
         "Day of the balances (Stichtag), YYYY-MM-DD; default today (Berlin). With outlookDays " +

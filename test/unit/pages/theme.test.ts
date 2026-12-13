@@ -113,7 +113,7 @@ describe("page colours", () => {
 describe("page stylesheet", () => {
   it("is the system's, with Ink for a browser that prefers dark", () => {
     expect(PAGE_CSS).toMatch(/:root,\[data-theme=paper\][^{]*\{[^}]*--lf-ground:#fbfbfd/);
-    expect(PAGE_CSS).toMatch(/\.dark,\[data-theme=ink\]\{[^}]*--lf-ground:#13121c/);
+    expect(PAGE_CSS).toMatch(/\.dark,\[data-theme=ink\][^{]*\{[^}]*--lf-ground:#13121c/);
     expect(PAGE_CSS).toMatch(
       /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme\]\)\{color-scheme:dark;--lf-ground:#13121c/,
     );

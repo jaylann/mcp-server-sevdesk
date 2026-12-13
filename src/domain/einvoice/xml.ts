@@ -77,8 +77,9 @@ const parser = new XMLParser({
   parseTagValue: false,
   parseAttributeValue: false,
   trimValues: true,
+  // The parser expands no entity (HTML entities stay off by default); this module decodes the
+  // five predefined XML entities and character references itself.
   processEntities: false,
-  htmlEntities: false,
   ignoreDeclaration: true,
   ignorePiTags: true,
   commentPropName: false,
