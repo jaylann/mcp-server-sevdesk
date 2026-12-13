@@ -9,7 +9,9 @@
     {
       "src": "https://raw.githubusercontent.com/jaylann/mcp-server-sevdesk/main/mcpb/icon.png",
       "mimeType": "image/png",
-      "sizes": ["512x512"]
+      "sizes": [
+        "512x512"
+      ]
     }
   ],
   "repository": {
