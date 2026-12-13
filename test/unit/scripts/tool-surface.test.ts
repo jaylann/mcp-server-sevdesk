@@ -346,7 +346,7 @@ describe("tool surface context size", () => {
         title: "X",
         description: "d",
         inputSchema: { type: "object" },
-        outputSchema: { type: "object", properties: { big: { type: "string" } } },
+        outputSchema: { type: "object", properties: { wide: { type: "string" } } },
         annotations: { readOnlyHint: true },
         _meta: { tier: "read" },
       },

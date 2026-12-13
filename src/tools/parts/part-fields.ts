@@ -15,7 +15,7 @@ function textInput(max: number) {
 
 /** Tax rate in percent, 0–100 with up to two decimals. */
 export const taxRateInput = amountInput({ places: 2 }).refine((value) => compare(value, 100) <= 0, {
-  message: "a tax rate is at most 100",
+  error: "a tax rate is at most 100",
 });
 
 export const partFieldsShape = {

@@ -53,7 +53,7 @@ function visible(...parts: unknown[]): string {
   return parts
     .map((part) =>
       part instanceof Error
-        ? `${part.message} ${JSON.stringify(part)} ${String((part as SevdeskError).upstreamMessage)}`
+        ? `${part.message} ${JSON.stringify(part)} ${part instanceof SevdeskError ? String(part.upstreamMessage) : ""}`
         : JSON.stringify(part),
     )
     .join("\n");

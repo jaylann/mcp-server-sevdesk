@@ -26,7 +26,7 @@ describe("resourceReadError", () => {
     const error = resourceReadError(sevdeskError("not_found", 404), URI, "invoice_pdf 12", config);
     expect(error).toBeInstanceOf(ResourceNotFoundError);
     expect(error.message).toBe("trusted not_found message");
-    expect((error as ResourceNotFoundError).uri).toBe(URI);
+    expect(error).toHaveProperty("uri", URI);
   });
 
   it("maps local validation to invalid params and sevDesk validation to an internal error", () => {
