@@ -1,4 +1,4 @@
-<!-- translated-from: docs/contributing/changes.md sha256:79ec7a7820e3 -->
+<!-- translated-from: docs/contributing/changes.md sha256:b9761fb735a8 -->
 
 # Änderungen vornehmen
 
@@ -108,6 +108,21 @@ Darstellen nur Text und ruft sevDesk nie auf; nur die Vorschläge für manche Ar
    das diese Konfiguration nicht registriert. Aktualisiere den Snapshot von `prompts/list`
    (`pnpm test test/integration/prompts-list.test.ts -u`) und prüfe den Diff, danach
    `pnpm docs:tools`.
+
+## Eine Doku-Seite ändern
+
+Die meisten Seiten haben eine deutsche Übersetzung daneben (`faq.md` und `faq.de.md`). Ändere
+beide im selben PR. Eine deutsche Seite beginnt mit einem `translated-from`-Kopf, der einen Hash
+des englischen Texts enthält, aus dem sie übersetzt wurde. Ändert sich die englische Seite und der
+Hash nicht, zeigt die Website auf der deutschen Seite den Hinweis „Die englische Fassung dieser
+Seite ist neuer.“ Hast du eine Übersetzung auf den neuen Stand gebracht, schreibe den neuen Hash:
+
+```bash
+pnpm docs:translations                                   # deutsche Seiten, die zurück sind
+node scripts/translations.ts --refresh docs/faq.de.md    # nach dem Aktualisieren der Übersetzung
+```
+
+Die CI führt deutsche Seiten, die zurück sind, als Warnungen am PR auf.
 
 ## Kompatibilität
 
