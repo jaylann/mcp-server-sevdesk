@@ -1,4 +1,4 @@
-<!-- translated-from: docs/remote/configuration.md sha256:f21d66a8854d -->
+<!-- translated-from: docs/remote/configuration.md sha256:24c83af3d283 -->
 
 # Konfigurationsreferenz
 

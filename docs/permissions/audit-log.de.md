@@ -1,4 +1,4 @@
-<!-- translated-from: docs/permissions/audit-log.md sha256:c264228730f7 -->
+<!-- translated-from: docs/permissions/audit-log.md sha256:7ff91d598556 -->
 
 # Audit-Log
 

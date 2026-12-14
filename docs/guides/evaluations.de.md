@@ -1,4 +1,4 @@
-<!-- translated-from: docs/guides/evaluations.md sha256:d539da5fd042 -->
+<!-- translated-from: docs/guides/evaluations.md sha256:a69e6f6b535b -->
 
 # Auswertungen und Exporte
 

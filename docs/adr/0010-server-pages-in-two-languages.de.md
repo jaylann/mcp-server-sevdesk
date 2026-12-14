@@ -1,4 +1,4 @@
-<!-- translated-from: docs/adr/0010-server-pages-in-two-languages.md sha256:c5523f0799ad -->
+<!-- translated-from: docs/adr/0010-server-pages-in-two-languages.md sha256:4834b384be71 -->
 
 # ADR 0010: Die Seiten des Servers: ein Design, zwei Sprachen, Vorschauen auf Deutsch
 

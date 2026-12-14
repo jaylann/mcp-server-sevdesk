@@ -1,4 +1,4 @@
-<!-- translated-from: docs/architecture/build-and-test.md sha256:5be97a3bb5e3 -->
+<!-- translated-from: docs/architecture/build-and-test.md sha256:0df319454434 -->
 
 # Builds und Tests
 

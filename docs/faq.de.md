@@ -1,4 +1,4 @@
-<!-- translated-from: docs/faq.md sha256:3204febe1009 -->
+<!-- translated-from: docs/faq.md sha256:dc8ccc5d6a8d -->
 
 # Häufige Fragen
 

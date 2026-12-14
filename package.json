@@ -58,6 +58,7 @@
     "knip": "knip",
     "publint": "publint --strict",
     "docs:tools": "node --import tsx scripts/gen-tool-docs.ts && prettier --write docs/tools.md",
+    "docs:translations": "node scripts/translations.ts",
     "pages:assets": "node --import tsx scripts/embed-page-assets.ts",
     "pages:css": "node --import tsx scripts/embed-page-css.ts",
     "pages:preview": "node --import tsx scripts/preview-pages.ts",

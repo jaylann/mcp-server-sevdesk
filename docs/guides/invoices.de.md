@@ -1,4 +1,4 @@
-<!-- translated-from: docs/guides/invoices.md sha256:175df045de07 -->
+<!-- translated-from: docs/guides/invoices.md sha256:4dc8b40976dd -->
 
 # Rechnungen: vom Entwurf bis zur Zahlung
 

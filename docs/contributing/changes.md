@@ -98,6 +98,21 @@ names from the account, read-only.
    (`pnpm test test/integration/prompts-list.test.ts -u`) and review the diff, then
    `pnpm docs:tools`.
 
+## Changing a doc page
+
+Most pages have a German translation next to them (`faq.md` and `faq.de.md`). Change both in the
+same PR. A German page starts with a `translated-from` header holding a hash of the English text it
+was translated from. When the English page changes and the hash does not, the website marks the
+German page as older than the English one. After bringing a translation up to date, write the new
+hash:
+
+```bash
+pnpm docs:translations                                   # list German pages behind their English
+node scripts/translations.ts --refresh docs/faq.de.md    # after updating the translation
+```
+
+CI lists the German pages that are behind as warnings on the PR.
+
 ## Compatibility
 
 From 1.0 the public surface (tool names, arguments, outputs, toolsets, tiers, prompts, variables,

@@ -1,4 +1,4 @@
-<!-- translated-from: docs/architecture/safety.md sha256:bb1af1461438 -->
+<!-- translated-from: docs/architecture/safety.md sha256:6c765eed9507 -->
 
 # Sicherheitsmodell
 

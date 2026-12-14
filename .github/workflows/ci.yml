@@ -34,6 +34,11 @@ jobs:
         run: pnpm lint
       - name: Prettier
         run: pnpm format:check
+      # German pages whose English page changed since their translation (a warning, not a failure):
+      # the website notes them as "English is newer". Refresh a page's hash once it is translated
+      # (docs/contributing/changes.md#changing-a-doc-page).
+      - name: German translations
+        run: node scripts/translations.ts --github
 
   typecheck:
     name: Typecheck

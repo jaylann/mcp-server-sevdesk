@@ -1,4 +1,4 @@
-<!-- translated-from: docs/guides/banking.md sha256:2074c304a84e -->
+<!-- translated-from: docs/guides/banking.md sha256:fabd6fb89e3a -->
 
 # Bank und Kasse
 
