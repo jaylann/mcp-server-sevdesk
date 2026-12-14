@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:87fa3a405ecd -->
+<!-- translated-from: README.md sha256:8e100e9b41df -->
 
 <!-- Nur die Breite: mit einer Höhe dazu zeichnet GitHub einen getönten Kasten hinter das Bild. -->
 <p align="center"><img src="https://raw.githubusercontent.com/jaylann/mcp-server-sevdesk/main/assets/logo.svg" alt="" width="96"></p>

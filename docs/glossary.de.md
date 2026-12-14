@@ -1,4 +1,4 @@
-<!-- translated-from: docs/glossary.md sha256:40cd18202738 -->
+<!-- translated-from: docs/glossary.md sha256:98c25df4fabe -->
 
 # Glossar
 

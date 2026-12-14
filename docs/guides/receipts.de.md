@@ -1,4 +1,4 @@
-<!-- translated-from: docs/guides/receipts.md sha256:275f61c9ec46 -->
+<!-- translated-from: docs/guides/receipts.md sha256:5a1cb933e695 -->
 
 # Belege und Eingangsrechnungen
 

@@ -1,4 +1,4 @@
-<!-- translated-from: docs/remote/operations.md sha256:cb7f4f566ea9 -->
+<!-- translated-from: docs/remote/operations.md sha256:11b78502d84f -->
 
 # Den Server betreiben
 
