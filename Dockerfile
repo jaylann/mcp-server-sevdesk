@@ -40,7 +40,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
 # Runtime: distroless Node.js, no shell or package manager, non-root user 65532 ("nonroot"). The
 # application files belong to root and are read-only for the server; only /data is writable, so the
 # container runs with a read-only root filesystem.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime
 LABEL org.opencontainers.image.title="mcp-server-sevdesk" \
       org.opencontainers.image.description="Safety-first MCP server for the sevDesk accounting API (remote mode over Streamable HTTP). Unofficial." \
       org.opencontainers.image.source="https://github.com/jaylann/mcp-server-sevdesk" \
