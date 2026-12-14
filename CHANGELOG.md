@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.1](https://github.com/jaylann/mcp-server-sevdesk/compare/v1.7.0...v1.7.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 ([#183](https://github.com/jaylann/mcp-server-sevdesk/issues/183)) ([9f08fe6](https://github.com/jaylann/mcp-server-sevdesk/commit/9f08fe6fa51af3202be928ace66a0dc05b5635a5))
+* **deps:** bump minimatch from 11.0.5 to 11.0.12 ([#182](https://github.com/jaylann/mcp-server-sevdesk/issues/182)) ([4472512](https://github.com/jaylann/mcp-server-sevdesk/commit/447251230d2175c67c98cc5390ff3020f5218e73))
+* **deps:** bump node-forge from 1.4.3 to 1.4.4 ([#181](https://github.com/jaylann/mcp-server-sevdesk/issues/181)) ([5f5141e](https://github.com/jaylann/mcp-server-sevdesk/commit/5f5141e4edb90077de9530469ddf7d80e25bb1d8))
+
 ## [1.7.0](https://github.com/jaylann/mcp-server-sevdesk/compare/v1.6.0...v1.7.0) (2026-12-13)
 
 
