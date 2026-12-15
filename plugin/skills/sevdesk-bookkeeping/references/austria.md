@@ -26,10 +26,12 @@ what works on an Austrian account and what to keep in mind.
   stay the user's job.
 
 - **`sevdesk_vat_preview_at`**: a preview of the Umsatzsteuervoranmeldung (U 30): Kz 000, the rate
-  lines (022 20 %, 029 10 %, 006 13 %), 021 and 017 with the ZM candidates, 016, input VAT
-  (060) and the Zahllast (095) when everything could be placed. Exports versus services abroad
-  (`noteu`) and reverse charge received are listed apart, to place by hand. It is not a filing:
-  file via FinanzOnline after checking every figure.
+  lines (022 20 %, 029 10 %, 006 13 %), 017 and 016, input VAT (060), and the ZM candidates.
+  Reverse-charge services to EU business customers (supplied in another EU state, § 3a Abs. 6)
+  go to the ZM only, not into Kz 000 or 021. The Zahllast (095) comes only when every amount
+  is classified. Exports versus services abroad (`noteu`) and reverse charge received are
+  listed apart, to place by hand; invoices dated more than 62 days from the period are not
+  read. It is not a filing: file via FinanzOnline after checking every figure.
 - **Refused** (German law): `sevdesk_vat_summary` (UStVA), the `vat` and `reverse_charge`
   audits, `sevdesk_tax_rule_suggest`, the e-invoice preflight (XRechnung/ZUGFeRD), sevDesk's
   receipt guidance, and vouchers (Belege) with tax rules. Record vouchers in the sevDesk web app.
