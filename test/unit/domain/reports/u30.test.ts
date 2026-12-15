@@ -65,14 +65,16 @@ describe("u30Preview", () => {
     const report = await u30Preview(client, { period: Q1, today: TODAY });
 
     const kz = (code: string) => report.lines.find((line) => line.kz === code);
-    // 200 + 100 + 500 − 50 (the credit note reduces revenue)
-    expect(kz("000")?.base?.amount).toBe("750.00");
-    expect(kz("021")?.base?.amount).toBe("500.00");
+    // 200 + 100 − 50 (the credit note reduces revenue); the € 500 EU service is ZM only.
+    expect(kz("000")?.base?.amount).toBe("250.00");
+    expect(kz("021")).toBeUndefined();
     expect(kz("022")).toMatchObject({ base: { amount: "150.00" }, tax: { amount: "30.00" } });
     expect(kz("029")).toMatchObject({ base: { amount: "100.00" }, tax: { amount: "10.00" } });
     expect(kz("060")?.tax?.amount).toBe("20.00");
     // 30 + 10 − 20
     expect(report.estimate).toEqual({ kz: "095", amount: { amount: "20.00", currency: "EUR" } });
+    expect(report.coverage.searched).toEqual({ from: "2025-10-31", to: "2026-06-01" });
+    expect(report.notes.join(" ")).toContain("not in Kz 000 or 021, only in the ZM");
     expect(report.zm.entries).toEqual([
       {
         vatId: "DE123456789",
@@ -85,7 +87,7 @@ describe("u30Preview", () => {
     expect(report.caveat).toContain("Vorschau, keine Steuererklärung");
     expect(report.form).toEqual({ name: "U 30", year: 2026, version: "13.03.2026" });
     expect(u30Sentence(report)).toBe(
-      "U 30 preview 2026-Q1 (not a filing): Kz 000 750.00 EUR, Kz 095 20.00 EUR.",
+      "U 30 preview 2026-Q1 (not a filing): Kz 000 250.00 EUR, Kz 095 20.00 EUR.",
     );
     expect(client.writes()).toEqual([]);
   });
@@ -135,5 +137,41 @@ describe("u30Preview", () => {
       ["016", "30.00"],
     ]);
     expect(report.zm.entries[0]).toMatchObject({ vatId: "IT12345678901", kind: "L" });
+  });
+
+  it("gives no Kz 095 while a zero-tax EU expense still needs classification", async () => {
+    const acquisition = doc(
+      voucherDoc({ id: 9, date: "2026-02-04", rule: null, net: "100", tax: "0" }, legacy("eu")),
+      voucherPositions(9, [{ rate: "0", net: "100", tax: "0" }]),
+    );
+    const client = new FakeSevdeskClient(
+      scenarioRoutes({ invoices: [domestic], vouchers: [acquisition] }),
+    );
+    const report = await u30Preview(client, { period: Q1, today: TODAY });
+
+    expect(report.apart).toMatchObject([
+      { taxType: "eu", direction: "expense", tax: { amount: "0.00" } },
+    ]);
+    expect(report.estimate).toBeUndefined();
+    expect(report.notes.join(" ")).toContain("not every amount is classified");
+  });
+
+  it("says which document dates were read and misses an invoice written long after the supply", async () => {
+    const late = doc(
+      invoiceDoc(
+        { id: 10, date: "2026-06-05", delivery: "2026-03-31", rule: null, net: "100", tax: "20" },
+        legacy("default"),
+      ),
+      invoicePositions(10, [{ rate: "20", net: "100", tax: "20" }]),
+    );
+    const client = new FakeSevdeskClient(scenarioRoutes({ invoices: [late] }));
+    const report = await u30Preview(client, { period: Q1, today: TODAY });
+
+    expect(report.coverage.searched.to).toBe("2026-06-01");
+    expect(report.coverage.documentsInPeriod).toBe(0);
+    expect(report.notes.join(" ")).toContain(
+      "Documents dated 2025-10-31 to 2026-06-01 were read (62 days around the period)",
+    );
+    expect(report.notes.join(" ")).toContain("invoices written long after the supply");
   });
 });

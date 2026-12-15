@@ -204,16 +204,17 @@ export const vatPreviewAtTool = defineTool({
   name: "sevdesk_vat_preview_at",
   title: "Austrian VAT return preview (U 30)",
   description:
-    "Austrian accounts only (sevdesk_account_info country AT, bookkeeping 1.0): a preview of the " +
+    "Austrian accounts only (country AT, bookkeeping 1.0): a preview of the " +
     "Umsatzsteuervoranmeldung (form U 30, 2026) for a month, quarter or year, not a filing. " +
     "Kz 000 and the rate lines 022 (20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 037 (19 %) from " +
-    "invoices, credit notes and revenue vouchers by sevDesk's 1.0 tax type; 021 and the ZM " +
-    "(services) for the 0 % reverse-charge tax set; 017 and the ZM (goods) for intra-community " +
-    "supplies; 016 Kleinunternehmer; 060 the VAT on expense vouchers; 095 when everything was " +
-    "placed. Exports versus services abroad (noteu) and expense reverse charge are listed apart " +
-    "to place by hand. Accrual (Sollbesteuerung) by supply date; positions are read one by " +
-    `one (up to ${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} documents). Check before filing ` +
-    "via FinanzOnline.",
+    "sales documents by sevDesk's 1.0 tax type; the 0 % " +
+    "reverse-charge tax set goes to the ZM only (services supplied in another EU state, not in " +
+    "Kz 000/021); 017 and the ZM (goods) for intra-community supplies; 016 Kleinunternehmer; " +
+    "060 the VAT on expense vouchers; 095 only when everything was classified. Exports versus " +
+    "services abroad (noteu) and expense reverse charge are listed apart to place by hand. " +
+    "Accrual (Sollbesteuerung) by supply date, documents dated up to 62 days around the period; " +
+    `positions are read one by one (up to ${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} ` +
+    "documents). Check before filing via FinanzOnline.",
   toolset: "reports",
   tier: "read",
   annotations: READ_ANNOTATIONS,

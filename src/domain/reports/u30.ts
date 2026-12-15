@@ -11,8 +11,9 @@
  * - revenue `default` at 20, 10, 13, 4.9 or 19 %: Kz 000 and the rate line (022, 029, 006, 124,
  *   037) with its tax; at 0 % it is listed apart (a taxable sale at 0 % needs checking).
  * - revenue `custom` at 0 % (the reverse-charge tax set the account uses for EU business
- *   customers): Kz 000 and Kz 021, and the ZM as a service (S). Assumption to check: services
- *   with the place of supply in another EU state (§ 3a Abs. 6 UStG). `custom` above 0 % is listed
+ *   customers): taken as services with the place of supply in another EU state (§ 3a Abs. 6
+ *   UStG), which the U 30 leaves out of Kz 000 and 021 altogether (BMF, U 1a): only the ZM gets
+ *   them, as services (S). The assumption is named in the notes. `custom` above 0 % is listed
  *   apart.
  * - revenue `eu`: Kz 000 and Kz 017 (intra-community supply, Art. 6 Abs. 1), ZM goods (L).
  * - revenue `ss`: Kz 000 and Kz 016 (Kleinunternehmer, § 6 Abs. 1 Z 27).
@@ -22,7 +23,14 @@
  *   (§ 12 Abs. 2 and 3) is not checked.
  * - expense `eu`, `noteu`, `custom`, `ss`: listed apart (acquisitions, reverse charge received,
  *   imports need the recipient's own tax, which sevDesk 1.0 does not book).
- * Kz 095 (Zahllast / Gutschrift) is estimated only when everything was read and placed.
+ * Kz 095 (Zahllast / Gutschrift) is estimated only when everything was read and classified: no
+ * group listed apart (whatever its recorded tax, e.g. a 0 % acquisition whose recipient tax is
+ * missing), no foreign-currency document without EUR values, no VAT on a tax-free line, no
+ * paged day.
+ *
+ * Documents are listed by document date, from {@link ACCRUAL_MARGIN_DAYS} days before to as many
+ * after the period (the German summary's window); `coverage.searched` gives the bounds, and a
+ * document dated outside them whose supply falls into the period is missed (the notes say so).
  */
 import { z } from "zod";
 
@@ -39,6 +47,7 @@ import {
   headerKey,
   listDocumentHeaders,
   loadContactVatIds,
+  pagedRangesNote,
   scanPositions,
 } from "./positions-scan.js";
 import { invalidReportRequest, plural, REPORT_SOURCE, type ReportRunOptions } from "./shared.js";
@@ -97,11 +106,6 @@ const LINES = {
     kz: "000",
     labelDe: "Gesamtbetrag der Bemessungsgrundlage für Lieferungen und sonstige Leistungen",
   },
-  "021": {
-    kz: "021",
-    labelDe:
-      "Abzüglich Umsätze, für die die Steuerschuld auf den Leistungsempfänger übergegangen ist",
-  },
   "017": {
     kz: "017",
     labelDe: "Davon steuerfrei: innergemeinschaftliche Lieferungen (Art. 6 Abs. 1)",
@@ -123,7 +127,6 @@ type U30LineKey = keyof typeof LINES;
 /** Order of the lines on the form. */
 const LINE_ORDER: readonly U30LineKey[] = [
   "000",
-  "021",
   "017",
   "016",
   "022",
@@ -143,7 +146,12 @@ const RATE_LINES: readonly (readonly [string, U30LineKey])[] = [
 ];
 
 type Target =
-  | { readonly kind: "revenue"; readonly lines: readonly U30LineKey[]; readonly zm?: "L" | "S" }
+  | {
+      readonly kind: "revenue";
+      /** Lines of the base; none for services supplied in another EU state (ZM only). */
+      readonly lines: readonly U30LineKey[];
+      readonly zm?: "L" | "S";
+    }
   | { readonly kind: "taxed"; readonly line: U30LineKey }
   | { readonly kind: "input_tax" }
   | { readonly kind: "apart"; readonly reason: string };
@@ -182,7 +190,7 @@ function targetOf(
     }
     case "custom":
       return sameRate(rate, "0")
-        ? { kind: "revenue", lines: ["000", "021"], zm: "S" }
+        ? { kind: "revenue", lines: [], zm: "S" }
         : {
             kind: "apart",
             reason: `Custom tax set at ${rate} %: this server cannot place it.`,
@@ -220,7 +228,7 @@ export const u30PreviewSchema = z.object({
       amount: moneySchema.describe("Positive: Vorauszahlung (Zahllast); negative: Überschuss."),
     })
     .optional()
-    .describe("Only when every document was read and placed."),
+    .describe("Only when every document was read and classified (nothing apart)."),
   zm: z
     .object({
       entries: z.array(
@@ -248,9 +256,19 @@ export const u30PreviewSchema = z.object({
     )
     .describe("Amounts this preview does not place; check them by hand."),
   coverage: z.object({
+    searched: z
+      .object({ from: z.string(), to: z.string() })
+      .describe(
+        "Document dates listed: the period widened on both sides; a document dated outside " +
+          "whose supply falls into the period is missed.",
+      ),
     documentsInPeriod: z.number().int(),
     documentsScanned: z.number().int(),
     truncated: z.boolean(),
+    pagedRead: z
+      .boolean()
+      .optional()
+      .describe("True when some days were read page by page and may miss documents."),
   }),
   notes: z.array(z.string()),
 });
@@ -286,14 +304,13 @@ export async function u30Preview(
 ): Promise<U30Preview> {
   const { period } = params;
   if (period.from > period.to) throw invalidReportRequest("the period starts after it ends.");
+  const searched = {
+    from: shiftDays(period.from, -ACCRUAL_MARGIN_DAYS),
+    to: shiftDays(period.to, ACCRUAL_MARGIN_DAYS),
+  };
   const listed = await listDocumentHeaders(
     client,
-    {
-      from: shiftDays(period.from, -ACCRUAL_MARGIN_DAYS),
-      to: shiftDays(period.to, ACCRUAL_MARGIN_DAYS),
-      maxRows: params.maxRows,
-      today: params.today,
-    },
+    { ...searched, maxRows: params.maxRows, today: params.today },
     options,
   );
   const inPeriod = listed.headers.filter((header) => {
@@ -382,7 +399,6 @@ export async function u30Preview(
   const notes: string[] = [];
   const truncated = listed.truncated || scan.notRead > 0 || scan.timedOut;
   const incomplete = scan.documents.some((doc) => !doc.positionsComplete);
-  const apartWithTax = [...apart.values()].some((entry) => !isZero(entry.tax));
   if (scan.unconvertible.length > 0) {
     notes.push(
       `${plural(scan.unconvertible.length, "foreign-currency document")} without EUR values ` +
@@ -396,25 +412,35 @@ export async function u30Preview(
   }
   if (zmItems.some((item) => item.kind === "S")) {
     notes.push(
-      "Revenue with the 0 % custom tax set is placed as services to EU business customers " +
-        "(Kz 000 and 021, ZM services). Check that the place of supply is in another EU state " +
-        "(§ 3a Abs. 6 UStG); other reverse-charge cases belong elsewhere.",
+      "Revenue with the 0 % custom tax set is taken as services to EU business customers with " +
+        "the place of supply in another EU state (§ 3a Abs. 6 UStG): not in Kz 000 or 021, " +
+        "only in the ZM (services). Check each one: other reverse-charge cases (for example " +
+        "§ 19 Abs. 1a–1e, Kz 000 and 021) belong elsewhere.",
     );
   }
+  const pagedNote = pagedRangesNote(listed);
+  if (pagedNote !== undefined) notes.push(pagedNote);
+  notes.push(
+    `Documents dated ${searched.from} to ${searched.to} were read (${String(ACCRUAL_MARGIN_DAYS)} ` +
+      "days around the period); an invoice dated later or earlier whose supply falls into the " +
+      "period is missed. Check for invoices written long after the supply.",
+  );
   notes.push(
     "Not covered: Eigenverbrauch (Kz 001), intra-community acquisitions (Kz 070 ff.), tax owed as " +
       "recipient (Kz 057, 048, 044, 032), import VAT (Kz 061, 083), corrections (Kz 062, 063, " +
       "067, 090) and OSS. Input VAT (Kz 060) is the VAT on expense vouchers; its deductibility " +
       "is not checked.",
   );
-  const unplacedTax = apartWithTax || scan.unconvertibleWithTax > 0;
-  const complete = !truncated && !incomplete && !unplacedTax;
+  const unread = truncated || incomplete || pagedNote !== undefined;
+  const unclassified = apart.size > 0 || scan.unconvertible.length > 0 || taxOnTaxFree > 0;
+  const complete = !unread && !unclassified;
   if (!complete) {
     notes.push(
       "Kz 095 is not estimated: " +
-        (truncated || incomplete
-          ? "not every document was read."
-          : "some VAT is not placed (see apart)."),
+        (unread
+          ? "not every document was read for certain."
+          : "not every amount is classified (see apart, foreign-currency documents and VAT on " +
+            "tax-free lines); the missing tax, such as a recipient's own VAT, is not known."),
     );
   }
 
@@ -458,9 +484,11 @@ export async function u30Preview(
       reason: entry.reason,
     })),
     coverage: {
+      searched,
       documentsInPeriod: inPeriod.length,
       documentsScanned: scan.documents.length,
       truncated: truncated || incomplete,
+      ...(pagedNote === undefined ? {} : { pagedRead: true }),
     },
     notes,
   };
