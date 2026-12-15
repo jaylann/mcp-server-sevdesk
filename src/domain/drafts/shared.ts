@@ -99,6 +99,19 @@ export interface TaxOptions {
   /** Refusal text for a rule that does not fit the account's regime (default: `regimeRefusal`). */
   readonly regimeMessage?: RegimeMessage | undefined;
   /**
+   * The 1.0 tax fields of a source document (the invoice an underachievement credit note
+   * reduces). On an Austrian account a call without `taxRuleId` takes the source's tax type as
+   * its rule (and a `custom` source's tax set), not `defaultRuleId`; a source whose type has no
+   * Austrian rule is refused until the call names one.
+   */
+  readonly sourceTax?:
+    | {
+        readonly label: string;
+        readonly taxType?: string | undefined;
+        readonly taxSetId?: number | undefined;
+      }
+    | undefined;
+  /**
    * Rules, default and a preview warning on a Kleinunternehmer account, for documents whose rules
    * differ there beyond the default (provision credit notes).
    */
@@ -109,6 +122,22 @@ export interface TaxOptions {
         readonly warning?: string | undefined;
       }
     | undefined;
+}
+
+/**
+ * The Austrian rule of a source document's 1.0 tax type; refuses (validation) when the source
+ * has none or one without an Austrian rule, so the call has to name `taxRuleId`.
+ */
+function austrianSourceRule(source: NonNullable<TaxOptions["sourceTax"]>, documents: string) {
+  const rule = austrianRuleForTaxType(source.taxType);
+  if (rule !== undefined) return rule;
+  throw new SevdeskError({
+    kind: "validation",
+    message:
+      `${source.label} has no bookkeeping 1.0 tax type this server maps on an Austrian account, ` +
+      `so the tax rule of these ${documents} cannot be taken from it. Pass taxRuleId (1, 2, 3, ` +
+      "11, 17 or 21) to match the invoice.",
+  });
 }
 
 /** What the account settings decide for a draft: the regime and whether it is Austrian. */
@@ -183,8 +212,15 @@ export async function resolveCreateBasics(
   const named = taxRuleById(ruleId);
   if (named !== undefined) checkTaxRuleRegime(named, regime, scope, tax.regimeMessage);
   const germanRule = taxRuleFor(ruleId, scope);
-  const rule = austrian ? austrianRule(germanRule.id, scope.documents) : germanRule;
+  const fromSource =
+    austrian && args.taxRuleId === undefined && tax.sourceTax !== undefined
+      ? austrianSourceRule(tax.sourceTax, scope.documents)
+      : undefined;
+  const rule = austrian ? (fromSource ?? austrianRule(germanRule.id, scope.documents)) : germanRule;
   if (tax.useCase !== undefined) checkTaxRuleUseCase(rule, tax.useCase.label, tax.useCase.noun);
+  // A `custom` source keeps its own tax set; otherwise the account's reverse-charge set is read.
+  const sourceSetId =
+    austrian && tax.sourceTax?.taxType === "custom" ? tax.sourceTax.taxSetId : undefined;
   const positions = toDraftPositions(
     args.positions,
     resolveTaxRates(rule, args.positions, tax.rateLimit, regime),
@@ -198,7 +234,9 @@ export async function resolveCreateBasics(
     resolveContactPerson(client, args.contactPersonId, signal),
     loadCountries(client, signal),
     checkUnits(client, args.positions, signal),
-    austrian && needsTaxSet(rule) ? loadReverseChargeTaxSet(client, signal) : undefined,
+    austrian && needsTaxSet(rule)
+      ? (sourceSetId ?? loadReverseChargeTaxSet(client, signal))
+      : undefined,
   ]);
   if (austrian) checkAustrianVersion(version, `Writing ${scope.documents}`);
   return {

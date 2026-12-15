@@ -988,6 +988,11 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
     regimeMessage: sourceRegimeMessage(source.invoice.id, rates),
     rateLimit:
       rates.length === 0 ? undefined : { rates, owner: `the source invoice ${source.invoice.id}` },
+    sourceTax: {
+      label: `The source invoice ${source.invoice.id}`,
+      taxType: source.invoice.tax.taxType,
+      taxSetId: source.invoice.tax.taxSetId,
+    },
   };
 }
 

@@ -185,6 +185,9 @@ export function needsTaxSet(rule: TaxRule): boolean {
   return rule.legacyTaxType === "custom";
 }
 
+/** One read of `GET /TaxSet` (sevDesk's maximum `limit`). */
+const TAX_SET_LIMIT = 1000;
+
 const taxSetSchema = z.object({
   id: zId,
   taxRate: z.union([z.string(), z.number()]).nullish(),
@@ -203,9 +206,23 @@ export async function loadReverseChargeTaxSet(
   signal: AbortSignal | undefined,
 ): Promise<number> {
   const page = await client.list("/TaxSet", undefined, {
-    limit: 100,
+    limit: TAX_SET_LIMIT,
     ...(signal === undefined ? {} : { signal }),
   });
+  // Uniqueness holds only over the whole list: a full page, or a total above what was read,
+  // may hide a second eligible set (one page, D-146: pages of a list are not stable either).
+  const complete =
+    page.items.length < TAX_SET_LIMIT &&
+    (page.total === undefined || page.total <= page.items.length);
+  if (!complete) {
+    throw new SevdeskError({
+      kind: "validation",
+      message:
+        "This Austrian sevDesk account has more tax sets than one read returns, so the server " +
+        "cannot tell that only one is for reverse charge, and tax rule 21 is not written. " +
+        "Create the document in the sevDesk web app.",
+    });
+  }
   const candidates = page.items
     .map((row) => parseUpstream(taxSetSchema, row, "a tax set"))
     .filter(

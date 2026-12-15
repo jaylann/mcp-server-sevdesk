@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AUSTRIAN_DRAFT_WARNING } from "../../../../src/domain/drafts/austria.js";
 import { SevdeskError } from "../../../../src/sevdesk/errors.js";
+import { creditNoteCreateDraftTool } from "../../../../src/tools/credit-notes/draft-create.js";
 import { invoiceCreateDraftTool } from "../../../../src/tools/invoices/draft-create.js";
 import { orderCreateDraftTool } from "../../../../src/tools/orders/draft-create.js";
 import { orderUpdateDraftTool } from "../../../../src/tools/orders/draft-update.js";
@@ -16,6 +17,8 @@ import type { AnyWriteToolDefinition } from "../../../../src/tools/types.js";
 import { type FakeRoute, FakeSevdeskClient, loadFixture } from "../../../helpers/fake-client.js";
 import { prepareWrite } from "../../../helpers/write-tools.js";
 import {
+  creditNoteCreateArgs,
+  creditNoteCreateRoutes,
   invoiceCreateRoutes,
   orderCreateRoutes,
   orderUpdateRoutes,
@@ -145,6 +148,23 @@ describe("offers (sevdesk_order_create_draft) on an Austrian 1.0 account", () =>
     expect(error.message).toContain("2 active 0 % tax sets (ids 7001, 7004)");
   });
 
+  it("refuses reverse charge when the tax set list may be incomplete", async () => {
+    const sets = loadFixture("meta/tax-sets-austria.json").body as {
+      objects: Record<string, unknown>[];
+    };
+    // One eligible set on the page, but sevDesk counts more rows than were read.
+    const error = await refusal(
+      orderCreateDraftTool,
+      { ...offerAt20, taxRuleId: 21, positions: [{ name: "X", quantity: 1, unitPrice: "1" }] },
+      withRoutes(orderCreateRoutes, AUSTRIA, version1Route, {
+        path: "/TaxSet",
+        response: { body: { objects: sets.objects, total: 1001 } },
+      }),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("more tax sets than one read returns");
+  });
+
   it("maps customers outside the EU (rule 17) to taxType noteu", async () => {
     const { prepared } = await plan(
       orderCreateDraftTool,
@@ -238,5 +258,78 @@ describe("other sales drafts on an Austrian 1.0 account", () => {
     );
     expect(error.kind).toBe("validation");
     expect(error.message).toContain("Tax rule 21 allows 0 %.");
+  });
+});
+
+describe("underachievement credit notes on an Austrian 1.0 account", () => {
+  const source = loadFixture("invoices/invoice-1001.json").body as {
+    objects: Record<string, unknown>[];
+  };
+  const positions = loadFixture("invoices/invoice-positions-1001.json").body as {
+    objects: Record<string, unknown>[];
+  };
+  /** Invoice 1001 as an Austrian 1.0 invoice with `fields`, its positions at `rate`. */
+  function sourceRoutes(fields: Record<string, unknown>, rate: string): FakeRoute[] {
+    const invoice = { ...source.objects[0], taxRule: null, ...fields };
+    return [
+      {
+        path: "/Invoice/1001",
+        query: { embed: "contact" },
+        response: { body: { objects: [invoice] } },
+      },
+      {
+        path: "/InvoicePos",
+        query: { "invoice[id]": 1001 },
+        response: {
+          body: { objects: positions.objects.map((row) => ({ ...row, taxRate: rate })) },
+        },
+      },
+    ];
+  }
+  const args = {
+    ...creditNoteCreateArgs,
+    positions: [{ name: "Teilgutschrift", quantity: 1, unitPrice: 10 }],
+  };
+
+  it("keeps the source invoice's tax type (eu) when the call names no rule", async () => {
+    const { prepared } = await plan(
+      creditNoteCreateDraftTool,
+      args,
+      austrian(creditNoteCreateRoutes, ...sourceRoutes({ taxType: "eu" }, "0")),
+    );
+    expect(prepared.state.body["creditNote"]).toMatchObject({ taxType: "eu", taxRate: 0 });
+  });
+
+  it("keeps a custom source invoice's own tax set", async () => {
+    const { client, prepared } = await plan(
+      creditNoteCreateDraftTool,
+      args,
+      austrian(
+        creditNoteCreateRoutes,
+        ...sourceRoutes({ taxType: "custom", taxSet: { id: "7009", objectName: "TaxSet" } }, "0"),
+      ),
+    );
+    expect(prepared.state.body["creditNote"]).toMatchObject({
+      taxType: "custom",
+      taxSet: { id: 7009, objectName: "TaxSet" },
+    });
+    expect(client.callsTo("/TaxSet")).toHaveLength(0);
+  });
+
+  it("asks for taxRuleId when the source invoice's tax type does not say", async () => {
+    const error = await refusal(
+      creditNoteCreateDraftTool,
+      args,
+      austrian(creditNoteCreateRoutes, ...sourceRoutes({ taxType: null }, "20")),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("Pass taxRuleId");
+
+    const { prepared } = await plan(
+      creditNoteCreateDraftTool,
+      { ...args, taxRuleId: 1 },
+      austrian(creditNoteCreateRoutes, ...sourceRoutes({ taxType: null }, "20")),
+    );
+    expect(prepared.state.body["creditNote"]).toMatchObject({ taxType: "default" });
   });
 });
