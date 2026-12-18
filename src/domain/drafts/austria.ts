@@ -24,7 +24,7 @@ import { SevdeskError } from "../../sevdesk/errors.js";
 import { parseUpstream, zBool01, zId } from "../../sevdesk/schema.js";
 import type { SystemVersion } from "../../sevdesk/system-version.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
-import { austrianAccountMessage } from "../account-settings.js";
+import { austrianAccountMessage, type TaxRegime } from "../account-settings.js";
 import { type TaxRule, taxRuleById } from "../reference-data.js";
 
 /** Austrian VAT rates a domestic sale may carry: 0, 10, 13 and 20 % (§ 10 UStG 1994). */
@@ -36,7 +36,12 @@ interface AustrianRuleSpec {
   readonly nameEn: string;
   readonly rates: readonly number[];
   readonly taxType: AustrianTaxType;
+  /** The regulations it fits in Austria (not the German rule's, D-148). */
+  readonly regimes: readonly TaxRegime[];
 }
+
+/** Regular taxation and Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994). */
+const BOTH: readonly TaxRegime[] = ["regular", "small_business"];
 
 /** The 1.0 tax types written on Austrian accounts; `custom` carries the reverse-charge tax set. */
 type AustrianTaxType = "default" | "eu" | "noteu" | "ss" | "custom";
@@ -50,36 +55,42 @@ const AUSTRIAN_RULES: Readonly<Record<number, AustrianRuleSpec>> = {
     nameEn: "Taxable domestic revenue (Austria)",
     rates: AUSTRIAN_TAX_RATES,
     taxType: "default",
+    regimes: ["regular"],
   },
   2: {
     nameDe: "Steuerfreie Ausfuhrlieferung",
     nameEn: "Tax-free export delivery",
     rates: [0],
     taxType: "noteu",
+    regimes: BOTH,
   },
   3: {
     nameDe: "Steuerfreie innergemeinschaftliche Lieferung",
     nameEn: "Tax-free intra-community supply",
     rates: [0],
     taxType: "eu",
+    regimes: ["regular"],
   },
   11: {
     nameDe: "Umsatzsteuerbefreit, Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG)",
     nameEn: "VAT exempt small business (§ 6 (1) 27 UStG, Austria)",
     rates: [0],
     taxType: "ss",
+    regimes: ["small_business"],
   },
   17: {
     nameDe: "Nicht im Inland steuerbare Leistung",
     nameEn: "Service not taxable in Austria",
     rates: [0],
     taxType: "noteu",
+    regimes: BOTH,
   },
   [AUSTRIAN_REVERSE_CHARGE_RULE_ID]: {
     nameDe: "Übergang der Steuerschuld auf den Leistungsempfänger (Reverse Charge)",
     nameEn: "Reverse charge: the EU business customer owes the VAT",
     rates: [0],
     taxType: "custom",
+    regimes: BOTH,
   },
 };
 
@@ -112,18 +123,56 @@ export function austrianRule(id: number, documents: string): TaxRule {
     nameEn: spec.nameEn,
     allowedTaxRates: spec.rates,
     legacyTaxType: spec.taxType,
+    regimes: spec.regimes,
   };
 }
 
-/** The Austrian rule for a stored 1.0 `taxType`, or `undefined` for an unknown one. */
+/**
+ * Refusal for an Austrian rule that does not fit the account's regulation (trusted text, in
+ * Austrian terms: the German §19 UStG and its rule 11 advice do not apply here).
+ */
+export function austrianRegimeMessage(rule: TaxRule, regime: TaxRegime): string {
+  return regime === "small_business"
+    ? "This Austrian sevDesk account uses the Kleinunternehmer exemption (§ 6 Abs. 1 Z 27 UStG " +
+        `1994), so its documents charge no Austrian VAT and tax rule ${rule.id} does not fit. ` +
+        "Use 11 (Kleinunternehmer) for supplies in Austria, 21 (reverse charge) for services to " +
+        "EU business customers, 2 or 17 for customers outside the EU."
+    : "This Austrian sevDesk account charges VAT (regular taxation), and tax rule " +
+        `${rule.id} is for Kleinunternehmer only. Use 1 (domestic), 21, 3, 2 or 17.`;
+}
+
+/**
+ * Refuses rates the drafts do not write on an Austrian account although Austrian law has them:
+ * 4.9 % (certain basic foods since 1 July 2026) is not verified with sevDesk on bookkeeping 1.0,
+ * and 19 % applies only in Jungholz and Mittelberg. Throws `validation` (trusted text).
+ */
+export function checkAustrianRates(rates: readonly (string | number | undefined)[]): void {
+  const numbers = rates.filter((rate) => rate !== undefined).map(Number);
+  if (numbers.includes(4.9)) {
+    throw new SevdeskError({
+      kind: "validation",
+      message:
+        "The 4.9 % rate (certain basic foods since 1 July 2026) is not written by this server: " +
+        "whether sevDesk accepts it on a bookkeeping 1.0 account is not verified yet. Create " +
+        "the document in the sevDesk web app.",
+    });
+  }
+  if (numbers.includes(19)) {
+    throw new SevdeskError({
+      kind: "validation",
+      message:
+        "The 19 % rate applies in Jungholz and Mittelberg only and is not written by this " +
+        "server. Create the document in the sevDesk web app.",
+    });
+  }
+}
+
+/**
+ * The Austrian rule for a stored 1.0 `taxType`, or `undefined` for an unknown one and for
+ * `custom`, whose tax set decides ({@link austrianCustomRule}).
+ */
 export function austrianRuleForTaxType(taxType: string | undefined): TaxRule | undefined {
-  const byType: Readonly<Record<string, number>> = {
-    default: 1,
-    eu: 3,
-    noteu: 17,
-    ss: 11,
-    custom: AUSTRIAN_REVERSE_CHARGE_RULE_ID,
-  };
+  const byType: Readonly<Record<string, number>> = { default: 1, eu: 3, noteu: 17, ss: 11 };
   const key = taxType?.trim().toLowerCase();
   const id = key !== undefined && Object.hasOwn(byType, key) ? byType[key] : undefined;
   return id === undefined ? undefined : austrianRule(id, "documents");
@@ -183,6 +232,40 @@ export function austrianTaxFields(
 /** Whether `rule` (an Austrian variant) needs the account's reverse-charge tax set. */
 export function needsTaxSet(rule: TaxRule): boolean {
   return rule.legacyTaxType === "custom";
+}
+
+/**
+ * The rate of the account's tax set `id` (`GET /TaxSet`), or `undefined` when the list does not
+ * have it or gives no rate.
+ */
+export async function loadTaxSetRate(
+  client: SevdeskClient,
+  id: number,
+  signal: AbortSignal | undefined,
+): Promise<number | undefined> {
+  const page = await client.list("/TaxSet", undefined, {
+    limit: TAX_SET_LIMIT,
+    ...(signal === undefined ? {} : { signal }),
+  });
+  const set = page.items
+    .map((row) => parseUpstream(taxSetSchema, row, "a tax set"))
+    .find((candidate) => candidate.id === id);
+  const rate = set?.taxRate == null ? Number.NaN : Number(set.taxRate);
+  return Number.isFinite(rate) ? rate : undefined;
+}
+
+/**
+ * The Austrian rule of a stored `custom` document: rule 21 when its tax set is at 0 % (the
+ * reverse-charge set), else `undefined` (a tax set this server cannot place, e.g. 13 %).
+ */
+export async function austrianCustomRule(
+  client: SevdeskClient,
+  taxSetId: number | undefined,
+  signal: AbortSignal | undefined,
+): Promise<TaxRule | undefined> {
+  if (taxSetId === undefined) return undefined;
+  const rate = await loadTaxSetRate(client, taxSetId, signal);
+  return rate === 0 ? austrianRule(AUSTRIAN_REVERSE_CHARGE_RULE_ID, "documents") : undefined;
 }
 
 /** One read of `GET /TaxSet` (sevDesk's maximum `limit`). */
@@ -251,3 +334,10 @@ export const AUSTRIAN_DRAFT_WARNING =
   "Austrian account (chart of accounts skrAt, bookkeeping 1.0): the tax rule is written as the " +
   "matching 1.0 tax type with Austrian rates (0, 10, 13, 20 %). The server checks the rates only, " +
   "not other requirements of Austrian law (for example the customer's UID for reverse charge).";
+
+/** {@link AUSTRIAN_DRAFT_WARNING} in German, for the two-language previews. */
+export const AUSTRIAN_DRAFT_WARNING_DE =
+  "Österreichisches Konto (Kontenrahmen skrAt, Buchhaltung 1.0): Die Steuerregel wird als " +
+  "passende 1.0-Steuerart mit österreichischen Steuersätzen (0, 10, 13, 20 %) geschrieben. Der " +
+  "Server prüft nur die Steuersätze, keine weiteren Vorgaben des österreichischen Rechts (zum " +
+  "Beispiel die UID des Kunden bei Reverse Charge).";

@@ -955,6 +955,7 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
     return {
       scope: { allowedRuleIds: [PROVISION_TAX_RULE_ID], documents: "provision credit notes" },
       defaultRuleId: PROVISION_TAX_RULE_ID,
+      austrianBlocked: "provision credit notes (Provisionsgutschriften)",
       smallBusiness: {
         scope: {
           allowedRuleIds: SMALL_BUSINESS_PROVISION_RULE_IDS,

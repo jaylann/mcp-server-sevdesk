@@ -7,15 +7,26 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AUSTRIAN_DRAFT_WARNING } from "../../../../src/domain/drafts/austria.js";
+import {
+  AUSTRIAN_DRAFT_WARNING,
+  AUSTRIAN_DRAFT_WARNING_DE,
+} from "../../../../src/domain/drafts/austria.js";
 import { SevdeskError } from "../../../../src/sevdesk/errors.js";
 import { creditNoteCreateDraftTool } from "../../../../src/tools/credit-notes/draft-create.js";
 import { invoiceCreateDraftTool } from "../../../../src/tools/invoices/draft-create.js";
+import { invoiceCreateRecurringTool } from "../../../../src/tools/invoices/recurring-create.js";
+import { invoiceUpdateRecurringTool } from "../../../../src/tools/invoices/recurring-update.js";
 import { orderCreateDraftTool } from "../../../../src/tools/orders/draft-create.js";
 import { orderUpdateDraftTool } from "../../../../src/tools/orders/draft-update.js";
 import type { AnyWriteToolDefinition } from "../../../../src/tools/types.js";
 import { type FakeRoute, FakeSevdeskClient, loadFixture } from "../../../helpers/fake-client.js";
 import { prepareWrite } from "../../../helpers/write-tools.js";
+import {
+  templateChangeRoutes,
+  templatePositionRows,
+  templateRow,
+} from "../invoices/recurring-manage-routes.js";
+import { recurringCreateArgs, recurringCreateRoutes } from "../invoices/recurring-routes.js";
 import {
   creditNoteCreateArgs,
   creditNoteCreateRoutes,
@@ -46,6 +57,21 @@ const TAX_SETS: FakeRoute = {
 /** An Austrian 1.0 account in front of `routes`. */
 function austrian(routes: readonly FakeRoute[], ...extra: FakeRoute[]): FakeRoute[] {
   return withRoutes(routes, AUSTRIA, version1Route, TAX_SETS, ...extra);
+}
+
+/** The Austrian account as a Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994). */
+const AUSTRIA_SMALL: FakeRoute = (() => {
+  const row = (
+    loadFixture("meta/sev-client-austria.json").body as {
+      objects: Record<string, unknown>[];
+    }
+  ).objects[0];
+  return { path: "/SevClient", response: { body: { objects: [{ ...row, smallSettlement: 1 }] } } };
+})();
+
+/** An Austrian 1.0 Kleinunternehmer account in front of `routes`. */
+function austrianSmall(routes: readonly FakeRoute[], ...extra: FakeRoute[]): FakeRoute[] {
+  return withRoutes(routes, AUSTRIA_SMALL, version1Route, TAX_SETS, ...extra);
 }
 
 const offerAt20 = {
@@ -103,12 +129,24 @@ describe("offers (sevdesk_order_create_draft) on an Austrian 1.0 account", () =>
       orderCreateDraftTool,
       {
         ...offerAt20,
-        positions: [{ name: "Beratung", quantity: 1, unitPrice: "10", taxRate: 19 }],
+        positions: [{ name: "Beratung", quantity: 1, unitPrice: "10", taxRate: 7 }],
       },
       austrian(orderCreateRoutes),
     );
     expect(error.kind).toBe("validation");
     expect(error.message).toContain("Tax rule 1 allows 0, 10, 13, 20 %.");
+  });
+
+  it("refuses 4.9 % (not verified with sevDesk 1.0) and 19 % (Jungholz, Mittelberg) by name", async () => {
+    const at = (taxRate: number) => ({
+      ...offerAt20,
+      positions: [{ name: "Brot", quantity: 1, unitPrice: "10", taxRate }],
+    });
+    const reduced = await refusal(orderCreateDraftTool, at(4.9), austrian(orderCreateRoutes));
+    expect(reduced.message).toContain("4.9 % rate");
+    expect(reduced.message).toContain("not verified");
+    const enclave = await refusal(orderCreateDraftTool, at(19), austrian(orderCreateRoutes));
+    expect(enclave.message).toContain("Jungholz and Mittelberg");
   });
 
   it("writes reverse charge (rule 21) as taxType custom with the account's 0 % tax set", async () => {
@@ -249,7 +287,8 @@ describe("other sales drafts on an Austrian 1.0 account", () => {
       taxType: "custom",
       taxSet: { id: 7001, objectName: "TaxSet" },
     });
-    expect(client.callsTo("/TaxSet")).toHaveLength(0);
+    // Read once to see that the stored set is at 0 %; the account's set is not picked again.
+    expect(client.callsTo("/TaxSet")).toHaveLength(1);
 
     const error = await refusal(
       orderUpdateDraftTool,
@@ -300,12 +339,27 @@ describe("underachievement credit notes on an Austrian 1.0 account", () => {
     expect(prepared.state.body["creditNote"]).toMatchObject({ taxType: "eu", taxRate: 0 });
   });
 
-  it("keeps a custom source invoice's own tax set", async () => {
-    const { client, prepared } = await plan(
+  it("keeps a custom source invoice's own 0 % tax set", async () => {
+    // Two 0 % sets: the account's set could not be picked, the source's own one is kept.
+    const twoSets: FakeRoute = {
+      path: "/TaxSet",
+      response: {
+        body: {
+          objects: [
+            { id: "7001", objectName: "TaxSet", taxRate: "0", active: "1", hidden: "0" },
+            { id: "7009", objectName: "TaxSet", taxRate: "0", active: "1", hidden: "0" },
+          ],
+        },
+      },
+    };
+    const { prepared } = await plan(
       creditNoteCreateDraftTool,
       args,
-      austrian(
+      withRoutes(
         creditNoteCreateRoutes,
+        AUSTRIA,
+        version1Route,
+        twoSets,
         ...sourceRoutes({ taxType: "custom", taxSet: { id: "7009", objectName: "TaxSet" } }, "0"),
       ),
     );
@@ -313,7 +367,19 @@ describe("underachievement credit notes on an Austrian 1.0 account", () => {
       taxType: "custom",
       taxSet: { id: 7009, objectName: "TaxSet" },
     });
-    expect(client.callsTo("/TaxSet")).toHaveLength(0);
+  });
+
+  it("asks for taxRuleId when the source invoice's custom tax set is not at 0 %", async () => {
+    const error = await refusal(
+      creditNoteCreateDraftTool,
+      args,
+      austrian(
+        creditNoteCreateRoutes,
+        ...sourceRoutes({ taxType: "custom", taxSet: { id: "7002", objectName: "TaxSet" } }, "20"),
+      ),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("Pass taxRuleId");
   });
 
   it("asks for taxRuleId when the source invoice's tax type does not say", async () => {
@@ -331,5 +397,157 @@ describe("underachievement credit notes on an Austrian 1.0 account", () => {
       austrian(creditNoteCreateRoutes, ...sourceRoutes({ taxType: null }, "20")),
     );
     expect(prepared.state.body["creditNote"]).toMatchObject({ taxType: "default" });
+  });
+});
+
+describe("Austrian Kleinunternehmer accounts", () => {
+  it("default to rule 11 and allow reverse charge and services abroad", async () => {
+    const small = await plan(
+      orderCreateDraftTool,
+      {
+        ...offerAt20,
+        positions: [{ name: "Beratung", quantity: 1, unitPrice: "10" }],
+      },
+      austrianSmall(orderCreateRoutes),
+    );
+    expect(small.prepared.state.body["order"]).toMatchObject({
+      taxType: "ss",
+      smallSettlement: true,
+    });
+    for (const [taxRuleId, taxType] of [
+      [21, "custom"],
+      [17, "noteu"],
+    ] as const) {
+      const { prepared } = await plan(
+        orderCreateDraftTool,
+        {
+          ...offerAt20,
+          taxRuleId,
+          positions: [{ name: "Beratung", quantity: 1, unitPrice: "10" }],
+        },
+        austrianSmall(orderCreateRoutes),
+      );
+      expect(prepared.state.body["order"]).toMatchObject({ taxType });
+    }
+  });
+
+  it("refuses domestic VAT in Austrian terms, not with the German § 19 UStG", async () => {
+    const error = await refusal(
+      orderCreateDraftTool,
+      { ...offerAt20, taxRuleId: 1 },
+      austrianSmall(orderCreateRoutes),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("§ 6 Abs. 1 Z 27 UStG 1994");
+    expect(error.message).not.toContain("§19 UStG");
+  });
+
+  it("an underachievement credit note of an ss invoice keeps ss without taxRuleId", async () => {
+    const source = loadFixture("invoices/invoice-1001.json").body as {
+      objects: Record<string, unknown>[];
+    };
+    const positions = loadFixture("invoices/invoice-positions-1001.json").body as {
+      objects: Record<string, unknown>[];
+    };
+    const { prepared } = await plan(
+      creditNoteCreateDraftTool,
+      { ...creditNoteCreateArgs, positions: [{ name: "Teil", quantity: 1, unitPrice: 10 }] },
+      austrianSmall(
+        creditNoteCreateRoutes,
+        {
+          path: "/Invoice/1001",
+          query: { embed: "contact" },
+          response: { body: { objects: [{ ...source.objects[0], taxRule: null, taxType: "ss" }] } },
+        },
+        {
+          path: "/InvoicePos",
+          query: { "invoice[id]": 1001 },
+          response: {
+            body: { objects: positions.objects.map((row) => ({ ...row, taxRate: "0" })) },
+          },
+        },
+      ),
+    );
+    expect(prepared.state.body["creditNote"]).toMatchObject({
+      taxType: "ss",
+      smallSettlement: true,
+    });
+  });
+});
+
+describe("custom tax sets other than reverse charge", () => {
+  it("an offer update with a 20 % custom set asks for taxRuleId instead of writing 0 %", async () => {
+    const stored = loadFixture("drafts/order-3102-draft.json").body as {
+      objects: Record<string, unknown>[];
+    };
+    const order = {
+      ...stored.objects[0],
+      taxRule: null,
+      taxType: "custom",
+      taxSet: { id: "7002", objectName: "TaxSet" },
+    };
+    const error = await refusal(
+      orderUpdateDraftTool,
+      { id: 3102, positions: [{ name: "Entwicklung", quantity: 2, unitPrice: "50" }] },
+      austrian(
+        orderUpdateRoutes,
+        {
+          path: "/Order/3102",
+          query: { embed: "contact" },
+          response: { body: { objects: [order] } },
+        },
+        { path: "/Order/3102", response: { body: { objects: [order] } } },
+      ),
+    );
+    expect(error.kind).toBe("validation");
+    expect(error.message).toContain("Pass taxRuleId as well");
+  });
+});
+
+describe("documents this server does not write on an Austrian account", () => {
+  it("refuses provision credit notes up front", async () => {
+    const error = await refusal(
+      creditNoteCreateDraftTool,
+      {
+        contactId: 1001,
+        bookingCategory: "provision",
+        positions: [{ name: "Provision", quantity: 1, unitPrice: 10 }],
+      },
+      austrian(creditNoteCreateRoutes),
+    );
+    expect(error.kind).toBe("blocked");
+    expect(error.message).toContain("provision credit notes");
+  });
+});
+
+describe("recurring invoice templates on an Austrian 1.0 account", () => {
+  it("the create preview carries the Austrian warning in English and German", async () => {
+    const client = new FakeSevdeskClient(austrian(recurringCreateRoutes));
+    const prepared = (await prepareWrite(
+      invoiceCreateRecurringTool,
+      { ...recurringCreateArgs, startDate: "2026-12-15", positions: offerAt20.positions },
+      client,
+    )) as unknown as {
+      preview: { warnings: string[] };
+      previewDe: { warnings: string[] };
+    };
+    expect(prepared.preview.warnings).toContain(AUSTRIAN_DRAFT_WARNING);
+    expect(prepared.previewDe.warnings).toContain(AUSTRIAN_DRAFT_WARNING_DE);
+    expect(client.writes()).toEqual([]);
+  });
+
+  it("the update preview carries it when positions change", async () => {
+    const row = templateRow({ taxRule: null, taxType: "default" });
+    const client = new FakeSevdeskClient(
+      austrian(templateChangeRoutes(row, templatePositionRows())),
+    );
+    const prepared = (await prepareWrite(
+      invoiceUpdateRecurringTool,
+      { id: 2301, positions: [{ name: "Wartung", quantity: 1, unitPrice: "200.00", taxRate: 20 }] },
+      client,
+    )) as unknown as { preview: { warnings: string[] }; previewDe: { warnings: string[] } };
+    expect(prepared.preview.warnings).toContain(AUSTRIAN_DRAFT_WARNING);
+    expect(prepared.previewDe.warnings).toContain(AUSTRIAN_DRAFT_WARNING_DE);
+    expect(client.writes()).toEqual([]);
   });
 });
