@@ -384,6 +384,24 @@ describe("sevdesk_voucher_update_draft", () => {
     ).toBe("Voucher 2101 has no Update 2.0 tax rule this server knows. Pass taxRuleId to set one.");
   });
 
+  it("refuses an Austrian 1.0 account as Austrian, without advice to move to Update 2.0", async () => {
+    const fake = client(
+      draftRow(),
+      [positionRow()],
+      [
+        version1Route,
+        { path: "/SevClient", response: { fixture: "meta/sev-client-austria.json" } },
+      ],
+    );
+    const error = (await prepareWrite(tool, { id: 2101, number: "X" }, fake).catch(
+      (caught: unknown) => caught,
+    )) as SevdeskError;
+    expect(error).toBeInstanceOf(SevdeskError);
+    expect(error.kind).toBe("blocked");
+    expect(error.message).not.toContain("move the account to Update 2.0");
+    expect(fake.writes()).toEqual([]);
+  });
+
   it("refuses a voucher whose positions cannot all be read", async () => {
     const many = {
       path: "/VoucherPos",

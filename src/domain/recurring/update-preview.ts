@@ -15,6 +15,7 @@ import {
   severalDiscountsWarning,
 } from "../document-discounts.js";
 import { TEXT_MAX } from "../document-positions.js";
+import { AUSTRIAN_DRAFT_WARNING, AUSTRIAN_DRAFT_WARNING_DE } from "../drafts/austria.js";
 import { storedDiscountState } from "../drafts/discount.js";
 import type { Amounts, DraftPosition, PriceMode } from "../drafts/positions.js";
 import { addressText, type DraftPreview, moneyText, type PreviewFact } from "../drafts/preview.js";
@@ -671,7 +672,9 @@ function warnings(
         : UNKNOWN_REGIME_WARNING
       : undefined,
     ...(basics.rule !== undefined && taxOrPositions
-      ? taxRuleWarnings(basics.rule, basics.regime, lang)
+      ? basics.austrian
+        ? [lang === "de" ? AUSTRIAN_DRAFT_WARNING_DE : AUSTRIAN_DRAFT_WARNING]
+        : taxRuleWarnings(basics.rule, basics.regime, lang)
       : []),
     input.taxHint?.[lang],
   ];

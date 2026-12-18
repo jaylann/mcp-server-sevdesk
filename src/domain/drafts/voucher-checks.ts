@@ -32,7 +32,12 @@ import { SevdeskError } from "../../sevdesk/errors.js";
 import { sevdeskPath, toSevdeskId } from "../../sevdesk/paths.js";
 import { getBookkeepingSystemVersion } from "../../sevdesk/system-version.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
-import { loadAccountSettings, type TaxRegime, taxRegimeOf } from "../account-settings.js";
+import {
+  loadAccountSettings,
+  refuseAustrianAccount,
+  type TaxRegime,
+  taxRegimeOf,
+} from "../account-settings.js";
 import {
   type AccountDatevList,
   findAccountDatev,
@@ -112,7 +117,8 @@ function refuse(message: string): never {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Refuses accounts on bookkeeping system 1.0 (voucher writes need Update 2.0). `cacheOwner` is
+ * Refuses accounts on bookkeeping system 1.0 (voucher writes need Update 2.0); an Austrian one as
+ * Austrian (issue #10). `cacheOwner` is
  * the owner of the version cache (callers pass `options.cacheOwner`, i.e. `ctx.config`); without
  * it the version is cached per client, which a write preparation gets anew on every call.
  */
@@ -122,6 +128,9 @@ export async function assertUpdate2(
   cacheOwner?: object,
 ): Promise<void> {
   if ((await getBookkeepingSystemVersion(client, signal, { cacheOwner })) === "2.0") return;
+  // An Austrian 1.0 account is refused as Austrian: moving it to Update 2.0 would not help
+  // (review 2026-12, round 2). On 2.0 the callers check the country next.
+  await refuseAustrianVouchers(client, { cacheOwner: cacheOwner ?? client, signal });
   refuse(
     "This sevDesk account still uses bookkeeping system 1.0. Voucher writes need sevDesk " +
       "Update 2.0 (tax rules and booking accounts); create the voucher (Beleg) in the sevDesk " +
@@ -129,14 +138,29 @@ export async function assertUpdate2(
   );
 }
 
-/** The account's VAT regulation through the cache; `undefined` when it cannot be read. */
+/** Refuses an Austrian account for voucher writes (issue #10, D-147). */
+export async function refuseAustrianVouchers(
+  client: SevdeskClient,
+  options: { readonly cacheOwner: object; readonly signal?: AbortSignal | undefined },
+): Promise<void> {
+  const settings = await loadAccountSettings(client, options);
+  refuseAustrianAccount(settings, "Writing a voucher (Beleg) with tax rules");
+}
+
+/**
+ * The account's VAT regulation through the cache; `undefined` when it cannot be read. Refuses an
+ * Austrian account: the tax rules and booking accounts below follow German law (issue #10).
+ */
 export async function voucherRegime(
   client: SevdeskClient,
   options: VoucherCallOptions,
 ): Promise<TaxRegime | undefined> {
-  return taxRegimeOf(
-    await loadAccountSettings(client, { cacheOwner: options.cacheOwner, signal: options.signal }),
-  );
+  const settings = await loadAccountSettings(client, {
+    cacheOwner: options.cacheOwner,
+    signal: options.signal,
+  });
+  refuseAustrianAccount(settings, "Writing a voucher (Beleg) with tax rules");
+  return taxRegimeOf(settings);
 }
 
 // ---------------------------------------------------------------------------------------------

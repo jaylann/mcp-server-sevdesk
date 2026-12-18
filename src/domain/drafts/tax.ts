@@ -287,6 +287,14 @@ export type DocumentTaxFields =
       readonly taxRate: 0;
       readonly taxText: string;
       readonly smallSettlement: boolean;
+    }
+  | {
+      /** Austrian accounts only: reverse charge through the account's tax set (`austria.ts`). */
+      readonly taxType: "custom";
+      readonly taxSet: { readonly id: number; readonly objectName: "TaxSet" };
+      readonly taxRate: 0;
+      readonly taxText: string;
+      readonly smallSettlement: boolean;
     };
 
 /** Update 1.0 tax types this server writes (`custom` needs a tax set and is not offered). */

@@ -332,10 +332,27 @@ describe("sevdesk_voucher_finalize", () => {
       voucherRoute(draftRow()),
       positionsRoute(2101, [positionRow()]),
       version1Route,
+      regularRoute,
     ]);
     expect(await refusal(prepareWrite(tool, { id: 2101 }, fake))).toContain(
       "bookkeeping system 1.0",
     );
+  });
+
+  it("refuses an Austrian 1.0 account as Austrian, not with advice to move to Update 2.0", async () => {
+    const fake = new FakeSevdeskClient([
+      voucherRoute(draftRow()),
+      positionsRoute(2101, [positionRow()]),
+      version1Route,
+      { path: "/SevClient", response: { fixture: "meta/sev-client-austria.json" } },
+    ]);
+    const error = (await prepareWrite(tool, { id: 2101 }, fake).catch(
+      (caught: unknown) => caught,
+    )) as SevdeskError;
+    expect(error).toBeInstanceOf(SevdeskError);
+    expect(error.kind).toBe("blocked");
+    expect(error.message).not.toContain("move the account to Update 2.0");
+    expect(fake.writes()).toEqual([]);
   });
 });
 

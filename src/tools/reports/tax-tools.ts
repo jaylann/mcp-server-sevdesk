@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 
-import { loadAccountSettings } from "../../domain/account-settings.js";
+import { loadAccountSettings, refuseAustrianAccount } from "../../domain/account-settings.js";
 import { type AccountDatevList, loadAccountsDatev } from "../../domain/accounts-datev.js";
 import { costCentreFilterInputShape } from "../../domain/cost-centres.js";
 import { paymentsInPeriod } from "../../domain/reconciliation/transaction-log.js";
@@ -18,6 +18,12 @@ import {
 } from "../../domain/reports/pnl.js";
 import { MAX_SCAN_DOCUMENTS } from "../../domain/reports/positions-scan.js";
 import { HTTP_REPORT_BUDGET_MS, type ReportRunOptions } from "../../domain/reports/shared.js";
+import {
+  checkU30Account,
+  u30Preview,
+  u30PreviewSchema,
+  u30Sentence,
+} from "../../domain/reports/u30.js";
 import {
   resolvePeriod,
   VAT_BASES,
@@ -92,6 +98,10 @@ export const vatSummaryTool = defineTool({
       cacheOwner: ctx.config,
       signal: ctx.signal,
     });
+    refuseAustrianAccount(
+      settings,
+      "The VAT summary (UStVA boxes, ZM; use sevdesk_vat_preview_at for the U 30)",
+    );
     // The account list finds the import VAT account by its number (Kz 62); see `import-vat.ts`.
     const accounts = await loadAccounts(ctx);
     const report = await vatSummary(
@@ -189,5 +199,46 @@ async function loadAccounts(ctx: ToolContext): Promise<AccountDatevList | undefi
   }
 }
 
-/** Tax reports, M4: VAT summary (UStVA, ZM) and the EÜR-style profit and loss. */
-export const REPORT_TAX_TOOLS: readonly AnyToolDefinition[] = [vatSummaryTool, profitAndLossTool];
+/** `sevdesk_vat_preview_at`: U 30 preview for Austrian accounts (issue #10). */
+export const vatPreviewAtTool = defineTool({
+  name: "sevdesk_vat_preview_at",
+  title: "Austrian VAT return preview (U 30)",
+  description:
+    "Austrian accounts only (country AT, bookkeeping 1.0): a preview of the " +
+    "Umsatzsteuervoranmeldung (form U 30, 2026) for a month, quarter or year, not a filing. " +
+    "Kz 000 and the rate lines 022 (20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 037 (19 %) from " +
+    "sales by sevDesk's 1.0 tax type; 0 % reverse charge goes to the ZM only (not to ATU " +
+    "buyers); 017 and ZM goods for intra-community supplies; 016 Kleinunternehmer; 060 Austrian " +
+    "input VAT (none for Kleinunternehmer); 095 only when everything is classified. noteu, " +
+    "foreign VAT and expense reverse charge are listed apart. Accrual by § 19 Abs. 2 (invoice " +
+    "after the supply month: one month later), documents dated up to 62 days around the period; " +
+    `positions are read one by one (up to ${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} ` +
+    "documents). Check before filing via FinanzOnline.",
+  toolset: "reports",
+  tier: "read",
+  annotations: READ_ANNOTATIONS,
+  input: z.strictObject({ ...periodInputShape }),
+  output: u30PreviewSchema,
+  handler: async (args, ctx) => {
+    const period = resolvePeriod(args);
+    const settings = await loadAccountSettings(ctx.client, {
+      cacheOwner: ctx.config,
+      signal: ctx.signal,
+    });
+    await checkU30Account(ctx.client, settings, { cacheOwner: ctx.config, signal: ctx.signal });
+    const report = await u30Preview(
+      ctx.client,
+      // checkU30Account refused unreadable settings, so they are known here.
+      { period, smallBusiness: settings?.smallBusiness },
+      taxReportRunOptions(ctx),
+    );
+    return { data: report, summary: u30Sentence(report) };
+  },
+});
+
+/** Tax reports, M4: VAT summary (UStVA, ZM), the Austrian U 30 preview and profit and loss. */
+export const REPORT_TAX_TOOLS: readonly AnyToolDefinition[] = [
+  vatSummaryTool,
+  vatPreviewAtTool,
+  profitAndLossTool,
+];

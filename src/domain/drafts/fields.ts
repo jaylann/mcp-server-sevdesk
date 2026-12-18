@@ -45,7 +45,8 @@ export const taxRuleInput = positiveId
     "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU " +
       "supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not " +
       "taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: " +
-      "sevdesk_reference_lookup kind=tax_rules.",
+      "sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info " +
+      "country AT) take 1 (0/10/13/20 %), 2, 3, 11, 17 or 21.",
   );
 
 export const taxTextInput = z

@@ -18,6 +18,7 @@ import {
   recognisedPositionRow,
   recognisedRow,
   recognitionRoute,
+  regularRoute,
   sameFileRoute,
   saveRoute,
   storedReceiptRow,
@@ -193,6 +194,7 @@ export const VOUCHERS_CASES: readonly WriteToolCase[] = [
     args: { file: "Rechnung-0815.pdf" },
     routes: [
       version2Route,
+      regularRoute,
       // The checksum check before the upload: one receipt without a checksum (D-100), no match.
       sameFileRoute([storedReceiptRow(null)]),
       recognitionRoute(),

@@ -10,6 +10,7 @@
  * bound to the exact body that is sent (`create.ts`), the switch included.
  */
 import { cleanText, trimmedText } from "../common.js";
+import { AUSTRIAN_DRAFT_WARNING, AUSTRIAN_DRAFT_WARNING_DE } from "../drafts/austria.js";
 import type { NewInvoiceContent } from "../drafts/invoice.js";
 import { type DraftPosition, positionAmounts, type PriceMode } from "../drafts/positions.js";
 import { addressText, type DraftPreview, moneyText, type PreviewFact } from "../drafts/preview.js";
@@ -380,7 +381,9 @@ function warnings(input: TemplatePreviewInput, lang: PreviewLanguage): string[] 
         ? UNKNOWN_REGIME_WARNING_DE
         : UNKNOWN_REGIME_WARNING
       : undefined,
-    ...taxRuleWarnings(basics.rule, basics.regime, lang),
+    ...(basics.austrian
+      ? [lang === "de" ? AUSTRIAN_DRAFT_WARNING_DE : AUSTRIAN_DRAFT_WARNING]
+      : taxRuleWarnings(basics.rule, basics.regime, lang)),
     input.taxHint?.[lang],
   ];
   return list.filter((warning): warning is string => warning !== undefined);

@@ -955,6 +955,7 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
     return {
       scope: { allowedRuleIds: [PROVISION_TAX_RULE_ID], documents: "provision credit notes" },
       defaultRuleId: PROVISION_TAX_RULE_ID,
+      austrianBlocked: "provision credit notes (Provisionsgutschriften)",
       smallBusiness: {
         scope: {
           allowedRuleIds: SMALL_BUSINESS_PROVISION_RULE_IDS,
@@ -988,6 +989,11 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
     regimeMessage: sourceRegimeMessage(source.invoice.id, rates),
     rateLimit:
       rates.length === 0 ? undefined : { rates, owner: `the source invoice ${source.invoice.id}` },
+    sourceTax: {
+      label: `The source invoice ${source.invoice.id}`,
+      taxType: source.invoice.tax.taxType,
+      taxSetId: source.invoice.tax.taxSetId,
+    },
   };
 }
 

@@ -200,12 +200,14 @@ export async function prepareRecurringInvoiceCreate(
       autoGenerate: args.autoGenerate,
       today,
       similar,
-      taxHint: invoiceTaxRuleHint(
-        basics.rule.id,
-        basics.regime,
-        basics.contact.contact,
-        basics.address.countryCode,
-      ),
+      taxHint: basics.austrian
+        ? undefined
+        : invoiceTaxRuleHint(
+            basics.rule.id,
+            basics.regime,
+            basics.contact.contact,
+            basics.address.countryCode,
+          ),
     }),
     binding: sha256Hex(canonicalJson({ kind: "recurring-invoice-template", body })),
     state: { body, schedule, expected: basics.expected, preparedOn: today },

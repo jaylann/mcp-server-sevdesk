@@ -65,7 +65,7 @@ describe("fetchReceiptGuidance", () => {
           accountNumber: 8400,
           accountName: null,
           allowedTaxRules: [
-            { id: "1", name: "USTPFL_UMS_EINN", taxRates: ["19", 7, "SEVEN", "TWELVE", ""] },
+            { id: "1", name: "USTPFL_UMS_EINN", taxRates: ["19", 7, "SEVEN", "ELEVEN", ""] },
             { id: 2, name: null, taxRates: null },
           ],
           allowedReceiptTypes: ["revenue", "OTHER"],
@@ -80,7 +80,7 @@ describe("fetchReceiptGuidance", () => {
         accountNumber: "8400",
         receiptTypes: ["revenue"],
         taxRules: [
-          { id: 1, code: "USTPFL_UMS_EINN", taxRates: [7, 19], unknownTaxRates: ["TWELVE"] },
+          { id: 1, code: "USTPFL_UMS_EINN", taxRates: [7, 19], unknownTaxRates: ["ELEVEN"] },
           { id: 2, taxRates: [], unknownTaxRates: [] },
         ],
       },
@@ -258,7 +258,7 @@ describe("checkAccountTaxRule", () => {
       taxRules: [
         { id: 9, taxRates: [0, 7, 19], unknownTaxRates: [] },
         { id: 12, taxRates: [0], unknownTaxRates: [] },
-        { id: 99, taxRates: [], unknownTaxRates: ["TWELVE"] },
+        { id: 99, taxRates: [], unknownTaxRates: ["ELEVEN"] },
       ],
     },
     {

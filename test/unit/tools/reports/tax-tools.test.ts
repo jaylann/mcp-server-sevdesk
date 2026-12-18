@@ -59,6 +59,7 @@ describe("tax tools: metadata", () => {
   it("are read tools of the reports toolset with German terms and bounded descriptions", () => {
     expect(REPORT_TAX_TOOLS.map((tool) => tool.name)).toEqual([
       "sevdesk_vat_summary",
+      "sevdesk_vat_preview_at",
       "sevdesk_profit_and_loss",
     ]);
     for (const tool of REPORT_TAX_TOOLS) {

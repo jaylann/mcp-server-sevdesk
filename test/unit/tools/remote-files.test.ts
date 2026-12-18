@@ -51,6 +51,7 @@ import {
   recognisedPositionRow,
   recognisedRow,
   recognitionRoute,
+  regularRoute,
   saveRoute,
   uploadRoute,
   version2Route,
@@ -190,6 +191,7 @@ describe("a draft from sevDesk's receipt recognition, from an upload", () => {
     const ref = await transfer.upload(PDF_BYTES);
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       answer === "refused"
         ? {
             method: "POST",
@@ -238,7 +240,7 @@ describe("a draft from sevDesk's receipt recognition, from an upload", () => {
     const transfer = await openTransfer();
     const ref = await transfer.upload(PDF_BYTES);
     const digest = createHash("sha256").update(PDF_BYTES).digest("hex");
-    const fake = new FakeSevdeskClient([version2Route, recognitionRoute()]);
+    const fake = new FakeSevdeskClient([version2Route, regularRoute, recognitionRoute()]);
     const error = await executeWrite(
       voucherRecognizeReceiptTool(),
       { file: ref, fileSha256: "c".repeat(64) },

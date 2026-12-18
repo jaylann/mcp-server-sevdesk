@@ -404,12 +404,10 @@ export async function prepareInvoiceCreate(
     ...(discount === undefined ? [] : [fact("Discount", discountText(discount, currency, mode))]),
     createTotalFact(totals, currency),
   ];
-  const taxHint = invoiceTaxRuleHint(
-    basics.rule.id,
-    basics.regime,
-    contact.contact,
-    address.countryCode,
-  );
+  // The hint applies German rules (e.g. which rule fits a customer abroad): not on Austrian accounts.
+  const taxHint = basics.austrian
+    ? undefined
+    : invoiceTaxRuleHint(basics.rule.id, basics.regime, contact.contact, address.countryCode);
   const preview = draftPreview(
     `Create a draft invoice (Rechnungsentwurf) for ${customerRef(args.contactId)} with ` +
       `${positionCount(basics.positions.length)}, gross ${moneyText(totals.gross, currency)}.`,
@@ -643,7 +641,7 @@ export async function updateTaxRuleHint(
   options: DraftCallOptions,
 ): Promise<Phrase | undefined> {
   const { rule } = basics;
-  if (rule === undefined) return undefined;
+  if (rule === undefined || basics.austrian) return undefined;
   if (args.taxRuleId === undefined && !basics.contactChanged && basics.address === undefined) {
     return undefined;
   }
