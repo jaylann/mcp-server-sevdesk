@@ -171,6 +171,12 @@ export interface DocumentHeader {
   readonly direction: Direction | undefined;
   /** −1 for credit notes that reduce revenue; 1 otherwise. */
   readonly sign: 1 | -1;
+  /**
+   * True for an Update 1.0 credit note whose booking category is unknown (none, or one such as
+   * `ACCOUNTING_TYPE` this server does not map): its direction is a guess, so reports that read
+   * legacy tax types list it apart (a commission credit note is not a negative sale).
+   */
+  readonly creditNoteCategoryUnknown?: true | undefined;
   readonly contact?:
     { readonly id?: number | undefined; readonly name?: string | undefined } | undefined;
   /**
@@ -370,6 +376,8 @@ function creditNoteHeader(raw: unknown): DocumentHeader {
     ...tax,
     direction,
     sign: direction === "revenue" ? -1 : 1,
+    creditNoteCategoryUnknown:
+      rule === undefined && legacyDirection === undefined ? true : undefined,
     contact: dto.contact,
     contactVatId: embeddedVatId(raw),
     countryId: dto.address?.countryId,

@@ -207,12 +207,11 @@ export const vatPreviewAtTool = defineTool({
     "Austrian accounts only (country AT, bookkeeping 1.0): a preview of the " +
     "Umsatzsteuervoranmeldung (form U 30, 2026) for a month, quarter or year, not a filing. " +
     "Kz 000 and the rate lines 022 (20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 037 (19 %) from " +
-    "sales documents by sevDesk's 1.0 tax type; the 0 % " +
-    "reverse-charge tax set goes to the ZM only (services supplied in another EU state, not in " +
-    "Kz 000/021); 017 and the ZM (goods) for intra-community supplies; 016 Kleinunternehmer; " +
-    "060 the VAT on expense vouchers; 095 only when everything was classified. Exports versus " +
-    "services abroad (noteu) and expense reverse charge are listed apart to place by hand. " +
-    "Accrual (Sollbesteuerung) by supply date, documents dated up to 62 days around the period; " +
+    "sales by sevDesk's 1.0 tax type; 0 % reverse charge goes to the ZM only (not to ATU " +
+    "buyers); 017 and ZM goods for intra-community supplies; 016 Kleinunternehmer; 060 Austrian " +
+    "input VAT (none for Kleinunternehmer); 095 only when everything is classified. noteu, " +
+    "foreign VAT and expense reverse charge are listed apart. Accrual by § 19 Abs. 2 (invoice " +
+    "after the supply month: one month later), documents dated up to 62 days around the period; " +
     `positions are read one by one (up to ${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} ` +
     "documents). Check before filing via FinanzOnline.",
   toolset: "reports",
@@ -227,7 +226,12 @@ export const vatPreviewAtTool = defineTool({
       signal: ctx.signal,
     });
     await checkU30Account(ctx.client, settings, { cacheOwner: ctx.config, signal: ctx.signal });
-    const report = await u30Preview(ctx.client, { period }, taxReportRunOptions(ctx));
+    const report = await u30Preview(
+      ctx.client,
+      // checkU30Account refused unreadable settings, so they are known here.
+      { period, smallBusiness: settings?.smallBusiness },
+      taxReportRunOptions(ctx),
+    );
     return { data: report, summary: u30Sentence(report) };
   },
 });

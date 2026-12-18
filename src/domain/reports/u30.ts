@@ -4,12 +4,16 @@
  *
  * A preview, not a filing: the server places what sevDesk's 1.0 tax types tell apart and lists
  * the rest. Kennzahlen and wording follow the form "U 30, Version vom 13.03.2026" (BMF, U 30-PDF-
- * 2026). Accrual (Sollbesteuerung) only, by supply date (else document date), like the German
- * summary's `supply` timing.
+ * 2026). Accrual (Sollbesteuerung) only (§ 19 Abs. 2 Z 1 lit. a UStG 1994, see `u30TaxPoint`):
+ * domestic revenue by the month of supply, one month later at most when the invoice is written
+ * after that month; `default` expenses when both the supply and the invoice exist; the rest by
+ * supply date (else document date). Advance invoices (type AR) are flagged, not timed.
  *
  * Mapping of the 1.0 tax types (`src/domain/drafts/austria.ts` writes the same types):
  * - revenue `default` at 20, 10, 13, 4.9 or 19 %: Kz 000 and the rate line (022, 029, 006, 124,
  *   037) with its tax; at 0 % it is listed apart (a taxable sale at 0 % needs checking).
+ * - `custom` and `eu` revenue to a buyer with an Austrian UID (ATU…) and credit notes without a
+ *   known booking category are listed apart.
  * - revenue `custom` at 0 % (the reverse-charge tax set the account uses for EU business
  *   customers): taken as services with the place of supply in another EU state (§ 3a Abs. 6
  *   UStG), which the U 30 leaves out of Kz 000 and 021 altogether (BMF, U 1a): only the ZM gets
@@ -19,14 +23,16 @@
  * - revenue `ss`: Kz 000 and Kz 016 (Kleinunternehmer, § 6 Abs. 1 Z 27).
  * - revenue `noteu`: listed apart. It stands for exports of goods (Kz 011) and for services not
  *   taxable in Austria (no U 30 line), which sevDesk does not tell apart.
- * - expense `default`: the tax is input VAT (Vorsteuer, Kz 060). Whether it is deductible
- *   (§ 12 Abs. 2 and 3) is not checked.
+ * - expense `default` at an Austrian rate (20, 13, 10, 4.9, 0 %): the tax is input VAT
+ *   (Vorsteuer, Kz 060), except on a Kleinunternehmer account (not deductible, left out); other
+ *   rates (foreign VAT, 19 %) are listed apart. Deductibility otherwise (§ 12 Abs. 2) is not
+ *   checked.
  * - expense `eu`, `noteu`, `custom`, `ss`: listed apart (acquisitions, reverse charge received,
  *   imports need the recipient's own tax, which sevDesk 1.0 does not book).
  * Kz 095 (Zahllast / Gutschrift) is estimated only when everything was read and classified: no
  * group listed apart (whatever its recorded tax, e.g. a 0 % acquisition whose recipient tax is
  * missing), no foreign-currency document without EUR values, no VAT on a tax-free line, no
- * paged day.
+ * advance invoice that affects the period, no paged day.
  *
  * Documents are listed by document date, from {@link ACCRUAL_MARGIN_DAYS} days before to as many
  * after the period (the German summary's window); `coverage.searched` gives the bounds, and a
@@ -39,7 +45,16 @@ import { getBookkeepingSystemVersion } from "../../sevdesk/system-version.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
 import type { AccountSettings } from "../account-settings.js";
 import { moneySchema } from "../common.js";
-import { add, type Decimal, decimal, isZero, type Money, money, subtract } from "../money.js";
+import {
+  add,
+  type Decimal,
+  decimal,
+  format,
+  isZero,
+  type Money,
+  money,
+  subtract,
+} from "../money.js";
 import {
   contributedAmounts,
   contributionsOf,
@@ -53,7 +68,14 @@ import {
 import { invalidReportRequest, plural, REPORT_SOURCE, type ReportRunOptions } from "./shared.js";
 import { shiftDays } from "./shared.js";
 import { sameRate } from "./ustva-boxes.js";
-import { ACCRUAL_MARGIN_DAYS, type ReportPeriod, taxPoint } from "./vat.js";
+import {
+  ACCRUAL_MARGIN_DAYS,
+  ADVANCE_INVOICE_TYPE,
+  INVOICE_STATUSES_WITH_PAYMENT,
+  lastDayOfNextMonth,
+  type ReportPeriod,
+  taxPoint,
+} from "./vat.js";
 
 /**
  * Refuses an account the preview is not made for: not Austrian (validation), or Austrian on
@@ -64,7 +86,17 @@ export async function checkU30Account(
   settings: AccountSettings | undefined,
   options: { readonly cacheOwner: object; readonly signal?: AbortSignal | undefined },
 ): Promise<void> {
-  if (settings?.country !== "AT") {
+  if (settings === undefined) {
+    throw new SevdeskError({
+      kind: "blocked",
+      message:
+        "The account settings (GET /SevClient) could not be read, so the country of this " +
+        "account is not known and the U 30 preview did not run. The German UStVA " +
+        "(sevdesk_vat_summary) is no substitute for an Austrian account; try again with a " +
+        "token that may read the settings.",
+    });
+  }
+  if (settings.country !== "AT") {
     throw new SevdeskError({
       kind: "validation",
       message:
@@ -160,17 +192,43 @@ const NOTEU_REASON =
   "Tax type noteu: an export of goods (Kz 011) or a service not taxable in Austria (no U 30 " +
   "line); sevDesk does not tell them apart. Place it by hand.";
 
+/** Rates of Austrian input VAT (§ 10 UStG 1994; 0 % carries none). 19 % is listed apart. */
+const INPUT_TAX_RATES: readonly string[] = ["20", "13", "10", "4.9", "0"];
+
+const ATU_REASON =
+  "Reverse-charge or tax-free sale to a buyer with an Austrian UID (ATU): not a service or " +
+  "supply to another EU state (no ZM). Domestic reverse charge (§ 19 Abs. 1a–1e) belongs in " +
+  "Kz 000 and 021; place it by hand.";
+
+const UNKNOWN_CATEGORY_REASON =
+  "Credit note without a booking category this server knows (for example a commission credit " +
+  "note): it may not reduce revenue. Place it by hand.";
+
 /** Where one position goes (trusted reasons only). */
 function targetOf(
-  taxType: string | undefined,
+  header: DocumentHeader,
   direction: "revenue" | "expense",
   rate: string,
+  austrianBuyer: boolean,
 ): Target {
+  const taxType = header.legacyTaxType;
   if (taxType === undefined) {
     return { kind: "apart", reason: "No Update 1.0 tax type (Update 2.0 tax rule)." };
   }
+  if (header.creditNoteCategoryUnknown === true) {
+    return { kind: "apart", reason: UNKNOWN_CATEGORY_REASON };
+  }
   if (direction === "expense") {
-    if (taxType === "default") return { kind: "input_tax" };
+    if (taxType === "default") {
+      if (INPUT_TAX_RATES.some((known) => sameRate(rate, known))) return { kind: "input_tax" };
+      return {
+        kind: "apart",
+        reason:
+          `Expense (default) at ${rate} %: not an Austrian rate, so likely foreign VAT (for ` +
+          "example a German invoice), which is no Austrian input VAT (Vorsteuer). 19 % is " +
+          "Austrian only in Jungholz and Mittelberg. Place it by hand.",
+      };
+    }
     return {
       kind: "apart",
       reason:
@@ -189,6 +247,7 @@ function targetOf(
       };
     }
     case "custom":
+      if (austrianBuyer) return { kind: "apart", reason: ATU_REASON };
       return sameRate(rate, "0")
         ? { kind: "revenue", lines: [], zm: "S" }
         : {
@@ -196,6 +255,7 @@ function targetOf(
             reason: `Custom tax set at ${rate} %: this server cannot place it.`,
           };
     case "eu":
+      if (austrianBuyer) return { kind: "apart", reason: ATU_REASON };
       return { kind: "revenue", lines: ["000", "017"], zm: "L" };
     case "ss":
       return { kind: "revenue", lines: ["000", "016"] };
@@ -269,7 +329,29 @@ export const u30PreviewSchema = z.object({
       .boolean()
       .optional()
       .describe("True when some days were read page by page and may miss documents."),
+    advanceInvoices: z
+      .object({
+        countedInPeriod: z
+          .number()
+          .int()
+          .describe("In this period's lines at their supply date; the VAT may be due earlier."),
+        paidBeforeCounted: z
+          .number()
+          .int()
+          .describe("Paid by the end of this period but counted later: their VAT is missing."),
+      })
+      .optional()
+      .describe(
+        "Advance invoices (Anzahlungsrechnungen, type AR): VAT on an advance is due when the " +
+          "payment is received (§ 19 Abs. 2 Z 1 lit. a UStG 1994); check them by hand.",
+      ),
   }),
+  inputTaxNotDeductible: moneySchema
+    .optional()
+    .describe(
+      "Kleinunternehmer account: the VAT on expense vouchers, which is not deductible (§ 12 " +
+        "Abs. 1 needs taxable supplies) and is not in Kz 060 or 095.",
+    ),
   notes: z.array(z.string()),
 });
 
@@ -291,6 +373,8 @@ function eur(value: Decimal): Money {
 
 export interface U30Params {
   readonly period: ReportPeriod;
+  /** Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994): no input VAT deduction. */
+  readonly smallBusiness?: boolean | undefined;
   readonly maxDocuments?: number | undefined;
   readonly maxRows?: number | undefined;
   readonly today?: string | undefined;
@@ -314,9 +398,11 @@ export async function u30Preview(
     options,
   );
   const inPeriod = listed.headers.filter((header) => {
-    const point = taxPoint(header, "supply").date;
+    const point = u30TaxPoint(header);
     return point !== undefined && point >= period.from && point <= period.to;
   });
+  const advances = advanceInvoicesOf(listed.headers, new Set(inPeriod), period);
+  const austrianBuyers = await austrianBuyerKeys(client, inPeriod, options.signal);
   const scan = await scanPositions(client, inPeriod, {
     maxDocuments: params.maxDocuments,
     signal: options.signal,
@@ -341,6 +427,7 @@ export async function u30Preview(
   >();
   const zmItems: { header: DocumentHeader; kind: "L" | "S"; net: Decimal }[] = [];
   let taxOnTaxFree = 0;
+  let notDeductible = decimal(0);
 
   for (const { document, share } of contributionsOf(scan.documents, new Map())) {
     const { header } = document;
@@ -348,7 +435,7 @@ export async function u30Preview(
     const direction = header.direction ?? "revenue";
     for (const group of document.groups) {
       const { net, tax } = contributedAmounts(group, share);
-      const target = targetOf(header.legacyTaxType, direction, group.rate);
+      const target = targetOf(header, direction, group.rate, austrianBuyers.has(key));
       switch (target.kind) {
         case "taxed": {
           for (const lineKey of ["000", target.line] as const) {
@@ -371,6 +458,10 @@ export async function u30Preview(
           break;
         }
         case "input_tax": {
+          if (params.smallBusiness === true) {
+            notDeductible = add(notDeductible, tax);
+            break;
+          }
           const entry = line("060");
           entry.tax = add(entry.tax, tax);
           entry.documents.add(key);
@@ -418,6 +509,14 @@ export async function u30Preview(
         "§ 19 Abs. 1a–1e, Kz 000 and 021) belong elsewhere.",
     );
   }
+  if (params.smallBusiness === true && !isZero(notDeductible)) {
+    notes.push(
+      `Kleinunternehmer account: the VAT on expense vouchers (${format(notDeductible, 2)} EUR) is ` +
+        "not deductible (§ 6 Abs. 1 Z 27 with § 12 Abs. 3 UStG 1994) and is left out of Kz 060 " +
+        "and 095 (inputTaxNotDeductible).",
+    );
+  }
+  if (advances !== undefined) notes.push(advanceInvoiceNote(advances));
   const pagedNote = pagedRangesNote(listed);
   if (pagedNote !== undefined) notes.push(pagedNote);
   notes.push(
@@ -432,15 +531,17 @@ export async function u30Preview(
       "is not checked.",
   );
   const unread = truncated || incomplete || pagedNote !== undefined;
-  const unclassified = apart.size > 0 || scan.unconvertible.length > 0 || taxOnTaxFree > 0;
+  const unclassified =
+    apart.size > 0 || scan.unconvertible.length > 0 || taxOnTaxFree > 0 || advances !== undefined;
   const complete = !unread && !unclassified;
   if (!complete) {
     notes.push(
       "Kz 095 is not estimated: " +
         (unread
           ? "not every document was read for certain."
-          : "not every amount is classified (see apart, foreign-currency documents and VAT on " +
-            "tax-free lines); the missing tax, such as a recipient's own VAT, is not known."),
+          : "not every amount is classified (see apart, foreign-currency documents, VAT on " +
+            "tax-free lines and advance invoices); the missing tax, such as a recipient's own " +
+            "VAT, is not known."),
     );
   }
 
@@ -489,9 +590,156 @@ export async function u30Preview(
       documentsScanned: scan.documents.length,
       truncated: truncated || incomplete,
       ...(pagedNote === undefined ? {} : { pagedRead: true }),
+      ...(advances === undefined
+        ? {}
+        : {
+            advanceInvoices: {
+              countedInPeriod: advances.counted,
+              paidBeforeCounted: advances.paidBeforeCounted,
+            },
+          }),
     },
+    ...(params.smallBusiness === true && !isZero(notDeductible)
+      ? { inputTaxNotDeductible: eur(notDeductible) }
+      : {}),
     notes,
   };
+}
+
+/**
+ * The tax point of `header` in the U 30 (Sollbesteuerung, § 19 Abs. 2 Z 1 lit. a UStG 1994):
+ * - domestic revenue invoices (`default`): the end of the month of supply, moved by one month
+ *   at most when the invoice is written after that month (a January supply invoiced in April
+ *   counts in February);
+ * - `default` expenses: input VAT needs the invoice as well as the supply (§ 12 Abs. 1 Z 1),
+ *   so the later of the two;
+ * - everything else: the supply date (else the document date), as before.
+ * Credit notes and cancellations keep their document date (`taxPoint`).
+ */
+function u30TaxPoint(header: DocumentHeader): string | undefined {
+  if (header.legacyTaxType === "default" && header.direction === "expense") {
+    return taxPoint(header, "supply_and_invoice").date;
+  }
+  const point = taxPoint(header, "supply");
+  if (
+    header.kind !== "invoice" ||
+    header.legacyTaxType !== "default" ||
+    point.by !== "delivery" ||
+    point.date === undefined ||
+    header.date === undefined ||
+    header.date <= point.date
+  ) {
+    return point.date;
+  }
+  const latest = lastDayOfNextMonth(point.date);
+  return header.date < latest ? header.date : latest;
+}
+
+/** Advance invoices (type AR) whose timing the preview cannot compute. */
+interface AdvanceInvoices {
+  readonly counted: number;
+  readonly paidBeforeCounted: number;
+}
+
+/**
+ * The advance invoices that matter for `period`, or `undefined` when none do (as in the German
+ * summary): those in this period's lines (if paid earlier, the VAT was due then), and those with
+ * a later tax point that were paid, partly or fully, by the end of the period (their VAT is due
+ * on receipt and missing here). One paid before the period belongs to an earlier preview.
+ */
+function advanceInvoicesOf(
+  headers: readonly DocumentHeader[],
+  inPeriod: ReadonlySet<DocumentHeader>,
+  period: ReportPeriod,
+): AdvanceInvoices | undefined {
+  let counted = 0;
+  let paidBeforeCounted = 0;
+  for (const header of headers) {
+    if (header.kind !== "invoice" || header.invoiceType !== ADVANCE_INVOICE_TYPE) continue;
+    if (inPeriod.has(header)) {
+      counted += 1;
+      continue;
+    }
+    const point = u30TaxPoint(header);
+    if (point === undefined || point <= period.to) continue;
+    if (!INVOICE_STATUSES_WITH_PAYMENT.has(header.statusCode)) continue;
+    if (header.payDate !== undefined) {
+      if (header.payDate < period.from || header.payDate > period.to) continue;
+    } else if (header.date !== undefined && header.date > period.to) {
+      continue;
+    }
+    paidBeforeCounted += 1;
+  }
+  return counted + paidBeforeCounted === 0 ? undefined : { counted, paidBeforeCounted };
+}
+
+function advanceInvoiceNote(advances: AdvanceInvoices): string {
+  const parts: string[] = [];
+  if (advances.counted > 0) {
+    parts.push(
+      `${String(advances.counted)} in this period's lines at the supply date (if paid in an ` +
+        "earlier period, the VAT was due there)",
+    );
+  }
+  if (advances.paidBeforeCounted > 0) {
+    parts.push(
+      `${String(advances.paidBeforeCounted)} paid by the end of this period but counted in a ` +
+        "later one (their VAT is missing here)",
+    );
+  }
+  return (
+    `${plural(advances.counted + advances.paidBeforeCounted, "advance invoice")} (type AR): VAT ` +
+    "on an advance is due when the payment is received (§ 19 Abs. 2 Z 1 lit. a UStG 1994), " +
+    `which this preview does not compute: ${parts.join("; ")}. Check them by hand ` +
+    "(coverage.advanceInvoices)."
+  );
+}
+
+/** Keys of the `custom` and `eu` sales whose buyer has an Austrian UID (ATU…). */
+async function austrianBuyerKeys(
+  client: SevdeskClient,
+  headers: readonly DocumentHeader[],
+  signal: AbortSignal | undefined,
+): Promise<ReadonlySet<string>> {
+  const candidates = headers.filter(
+    (header) =>
+      header.direction !== "expense" &&
+      (header.legacyTaxType === "custom" || header.legacyTaxType === "eu"),
+  );
+  const vatIds = await resolveVatIds(client, candidates, signal);
+  return new Set(
+    candidates
+      .filter((header) => /^ATU/i.test(vatIds.get(headerKey(header))?.trim() ?? ""))
+      .map((header) => headerKey(header)),
+  );
+}
+
+/** The buyer's UID per document key (embedded, else read from the contact). */
+async function resolveVatIds(
+  client: SevdeskClient,
+  headers: readonly DocumentHeader[],
+  signal: AbortSignal | undefined,
+): Promise<ReadonlyMap<string, string | undefined>> {
+  const lookups = headers
+    .filter((header) => header.contactVatId === undefined && header.contact?.id !== undefined)
+    .map((header) => header.contact?.id as number);
+  const byContact =
+    lookups.length === 0
+      ? new Map<number, string | undefined>()
+      : await loadContactVatIds(client, lookups, signal);
+  return new Map(
+    headers.map((header) => {
+      const embedded = header.contactVatId;
+      const contactId = header.contact?.id;
+      const vatId =
+        embedded === undefined
+          ? contactId === undefined
+            ? undefined
+            : byContact.get(contactId)
+          : (embedded ?? undefined);
+      return [headerKey(header), vatId] as const;
+    }),
+  );
 }
 
 /** ZM candidates per (UID, kind). */
@@ -500,15 +748,11 @@ async function buildZm(
   items: readonly { header: DocumentHeader; kind: "L" | "S"; net: Decimal }[],
   signal: AbortSignal | undefined,
 ): Promise<U30Preview["zm"]> {
-  const lookups = items
-    .filter(
-      (item) => item.header.contactVatId === undefined && item.header.contact?.id !== undefined,
-    )
-    .map((item) => item.header.contact?.id as number);
-  const vatIds =
-    lookups.length === 0
-      ? new Map<number, string | undefined>()
-      : await loadContactVatIds(client, lookups, signal);
+  const vatIds = await resolveVatIds(
+    client,
+    items.map((item) => item.header),
+    signal,
+  );
   const entries = new Map<
     string,
     { vatId: string; kind: "L" | "S"; amount: Decimal; documents: Set<string> }
@@ -516,14 +760,7 @@ async function buildZm(
   let missing = decimal(0);
   const missingDocs = new Set<string>();
   for (const item of items) {
-    const contactId = item.header.contact?.id;
-    const embedded = item.header.contactVatId;
-    const vatId =
-      embedded === undefined
-        ? contactId === undefined
-          ? undefined
-          : vatIds.get(contactId)
-        : (embedded ?? undefined);
+    const vatId = vatIds.get(headerKey(item.header));
     if (vatId === undefined) {
       missing = add(missing, item.net);
       missingDocs.add(headerKey(item.header));

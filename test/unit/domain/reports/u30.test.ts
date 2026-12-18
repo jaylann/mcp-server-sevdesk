@@ -4,8 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { u30Preview, u30Sentence } from "../../../../src/domain/reports/u30.js";
+import { checkU30Account, u30Preview, u30Sentence } from "../../../../src/domain/reports/u30.js";
 import { resolvePeriod } from "../../../../src/domain/reports/vat.js";
+import { SevdeskError } from "../../../../src/sevdesk/errors.js";
 import { FakeSevdeskClient } from "../../../helpers/fake-client.js";
 import {
   creditNoteDoc,
@@ -173,5 +174,178 @@ describe("u30Preview", () => {
       "Documents dated 2025-10-31 to 2026-06-01 were read (62 days around the period)",
     );
     expect(report.notes.join(" ")).toContain("invoices written long after the supply");
+  });
+});
+
+describe("u30Preview timing and classification (review 2026-12, round 2)", () => {
+  const APRIL = resolvePeriod({ year: 2026, month: 4 });
+  const MARCH = resolvePeriod({ year: 2026, month: 3 });
+  const FEBRUARY = resolvePeriod({ year: 2026, month: 2 });
+
+  it("moves the tax point by one month when the invoice is written after the month of supply", async () => {
+    const monthly = doc(
+      invoiceDoc(
+        { id: 20, date: "2026-04-05", delivery: "2026-03-31", rule: null, net: "100", tax: "20" },
+        legacy("default"),
+      ),
+      invoicePositions(20, [{ rate: "20", net: "100", tax: "20" }]),
+    );
+    const late = doc(
+      invoiceDoc(
+        { id: 21, date: "2026-04-10", delivery: "2026-01-15", rule: null, net: "50", tax: "10" },
+        legacy("default"),
+      ),
+      invoicePositions(21, [{ rate: "20", net: "50", tax: "10" }]),
+    );
+    const routes = scenarioRoutes({ invoices: [monthly, late] });
+    const at = async (period: typeof MARCH) =>
+      (await u30Preview(new FakeSevdeskClient(routes), { period, today: TODAY })).estimate?.amount
+        .amount;
+
+    expect(await at(MARCH)).toBe("0.00");
+    expect(await at(APRIL)).toBe("20.00");
+    // One month at most: the January supply invoiced in April counts in February.
+    expect(await at(FEBRUARY)).toBe("10.00");
+  });
+
+  it("claims input VAT only once the invoice exists", async () => {
+    const supplier = doc(
+      voucherDoc(
+        { id: 22, date: "2026-04-10", delivery: "2026-03-28", rule: null, net: "1000", tax: "200" },
+        legacy("default"),
+      ),
+      voucherPositions(22, [{ rate: "20", net: "1000", tax: "200" }]),
+    );
+    const routes = scenarioRoutes({ vouchers: [supplier] });
+    const march = await u30Preview(new FakeSevdeskClient(routes), { period: MARCH, today: TODAY });
+    const april = await u30Preview(new FakeSevdeskClient(routes), { period: APRIL, today: TODAY });
+
+    expect(march.lines.find((line) => line.kz === "060")).toBeUndefined();
+    expect(april.lines.find((line) => line.kz === "060")?.tax?.amount).toBe("200.00");
+  });
+
+  it("lists foreign VAT on expenses apart instead of counting it as input VAT", async () => {
+    const german = doc(
+      voucherDoc(
+        { id: 23, date: "2026-02-10", rule: null, net: "1000", tax: "190" },
+        legacy("default"),
+      ),
+      voucherPositions(23, [{ rate: "19", net: "1000", tax: "190" }]),
+    );
+    const report = await u30Preview(new FakeSevdeskClient(scenarioRoutes({ vouchers: [german] })), {
+      period: Q1,
+      today: TODAY,
+    });
+
+    expect(report.lines.find((line) => line.kz === "060")).toBeUndefined();
+    expect(report.apart).toMatchObject([{ taxType: "default", direction: "expense", rate: "19" }]);
+    expect(report.apart[0]?.reason).toContain("foreign VAT");
+    expect(report.estimate).toBeUndefined();
+  });
+
+  it("lists credit notes without a known booking category apart", async () => {
+    for (const bookingCategory of [null, "ACCOUNTING_TYPE"]) {
+      const commission = doc(
+        creditNoteDoc(
+          { id: 24, date: "2026-02-15", rule: null, net: "1000", tax: "200" },
+          { taxType: "default", bookingCategory },
+        ),
+        creditNotePositions(24, [{ rate: "20", net: "1000", tax: "200" }]),
+      );
+      const report = await u30Preview(
+        new FakeSevdeskClient(scenarioRoutes({ creditNotes: [commission] })),
+        { period: Q1, today: TODAY },
+      );
+
+      expect(report.lines).toEqual([]);
+      expect(report.apart[0]?.reason).toContain("booking category");
+      expect(report.estimate).toBeUndefined();
+    }
+  });
+
+  it("flags an advance invoice paid in the period and withholds Kz 095", async () => {
+    const advance = doc(
+      invoiceDoc(
+        {
+          id: 25,
+          date: "2026-02-03",
+          delivery: "2026-06-30",
+          rule: null,
+          net: "10000",
+          tax: "2000",
+          status: "1000",
+          payDate: "2026-02-20",
+        },
+        { taxType: "default", invoiceType: "AR" },
+      ),
+      invoicePositions(25, [{ rate: "20", net: "10000", tax: "2000" }]),
+    );
+    const report = await u30Preview(
+      new FakeSevdeskClient(scenarioRoutes({ invoices: [domestic, advance] })),
+      { period: FEBRUARY, today: TODAY },
+    );
+
+    expect(report.coverage.advanceInvoices).toEqual({ countedInPeriod: 0, paidBeforeCounted: 1 });
+    expect(report.estimate).toBeUndefined();
+    expect(report.notes.join(" ")).toContain("advance invoice");
+  });
+
+  it("keeps a Kleinunternehmer's input VAT out of Kz 060 and 095", async () => {
+    const small = doc(
+      invoiceDoc({ id: 26, date: "2026-02-03", rule: null, net: "3000", tax: "0" }, legacy("ss")),
+      invoicePositions(26, [{ rate: "0", net: "3000", tax: "0" }]),
+    );
+    const purchase = doc(
+      voucherDoc(
+        { id: 27, date: "2026-02-05", rule: null, net: "2500", tax: "500" },
+        legacy("default"),
+      ),
+      voucherPositions(27, [{ rate: "20", net: "2500", tax: "500" }]),
+    );
+    const report = await u30Preview(
+      new FakeSevdeskClient(scenarioRoutes({ invoices: [small], vouchers: [purchase] })),
+      { period: Q1, today: TODAY, smallBusiness: true },
+    );
+
+    expect(report.lines.find((line) => line.kz === "060")).toBeUndefined();
+    expect(report.estimate?.amount.amount).toBe("0.00");
+    expect(report.inputTaxNotDeductible?.amount).toBe("500.00");
+    expect(report.notes.join(" ")).toContain("not deductible");
+  });
+
+  it("lists reverse-charge and eu sales to Austrian buyers (ATU) apart, not in the ZM", async () => {
+    const construction = doc(
+      invoiceDoc(
+        {
+          id: 28,
+          date: "2026-02-10",
+          rule: null,
+          net: "10000",
+          tax: "0",
+          vatNumber: "ATU12345678",
+        },
+        legacy("custom"),
+      ),
+      invoicePositions(28, [{ rate: "0", net: "10000", tax: "0" }]),
+    );
+    const report = await u30Preview(
+      new FakeSevdeskClient(scenarioRoutes({ invoices: [construction] })),
+      { period: Q1, today: TODAY },
+    );
+
+    expect(report.zm.entries).toEqual([]);
+    expect(report.apart[0]?.reason).toContain("Austrian UID");
+    expect(report.estimate).toBeUndefined();
+  });
+});
+
+describe("checkU30Account", () => {
+  it("says the country is not known when the settings cannot be read", async () => {
+    const error: unknown = await checkU30Account(new FakeSevdeskClient([]), undefined, {
+      cacheOwner: {},
+    }).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(SevdeskError);
+    expect((error as SevdeskError).kind).toBe("blocked");
+    expect((error as SevdeskError).message).toContain("country of this account is not known");
   });
 });
