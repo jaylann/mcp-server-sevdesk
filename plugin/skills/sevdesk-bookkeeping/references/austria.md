@@ -21,17 +21,24 @@ what works on an Austrian account and what to keep in mind.
   | 2, 17       | export, or a service to a customer outside the EU                     | 0 %             |
   | 11          | Kleinunternehmer (§ 6 Abs. 1 Z 27)                                    | 0 %             |
 
-  German rules (§ 13b, OSS, …), German rates and Austrian accounts on Update 2.0 are refused.
-  The server checks the rates only: the customer's UID for reverse charge and the invoice texts
-  stay the user's job.
+  On a Kleinunternehmer account the default is 11, and 21, 2 and 17 stay allowed (reverse
+  charge applies to them too); 1 and 3 are refused. An underachievement credit note without
+  `taxRuleId` keeps the tax type of the invoice it reduces. German rules (§ 13b, OSS, …),
+  German rates, 4.9 % and 19 % (not verified with sevDesk 1.0), provision credit notes and
+  Austrian accounts on Update 2.0 are refused. The server checks the rates only: the
+  customer's UID for reverse charge and the invoice texts stay the user's job.
 
 - **`sevdesk_vat_preview_at`**: a preview of the Umsatzsteuervoranmeldung (U 30): Kz 000, the rate
   lines (022 20 %, 029 10 %, 006 13 %), 017 and 016, input VAT (060), and the ZM candidates.
   Reverse-charge services to EU business customers (supplied in another EU state, § 3a Abs. 6)
-  go to the ZM only, not into Kz 000 or 021. The Zahllast (095) comes only when every amount
-  is classified. Exports versus services abroad (`noteu`) and reverse charge received are
-  listed apart, to place by hand; invoices dated more than 62 days from the period are not
-  read. It is not a filing: file via FinanzOnline after checking every figure.
+  go to the ZM only, not into Kz 000 or 021; sales to buyers with an `ATU` UID are listed
+  apart. Domestic sales count in the month of supply, one month later at most when the
+  invoice is written after that month; input VAT counts once the invoice exists, at Austrian
+  rates only, and not at all on a Kleinunternehmer account. The Zahllast (095) comes only when
+  every amount is classified (advance invoices, credit notes without a known booking category
+  and foreign VAT withhold it). Exports versus services abroad (`noteu`) and reverse charge
+  received are listed apart, to place by hand; invoices dated more than 62 days from the
+  period are not read. It is not a filing: file via FinanzOnline after checking every figure.
 - **Refused** (German law): `sevdesk_vat_summary` (UStVA), the `vat` and `reverse_charge`
   audits, `sevdesk_tax_rule_suggest`, the e-invoice preflight (XRechnung/ZUGFeRD), sevDesk's
   receipt guidance, and vouchers (Belege) with tax rules. Record vouchers in the sevDesk web app.
