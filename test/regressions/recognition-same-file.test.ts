@@ -23,6 +23,7 @@ import {
   recognisedPositionRow,
   recognisedRow,
   recognitionRoute,
+  regularRoute,
   type Row,
   sameFileRoute,
   storedReceiptRow,
@@ -48,6 +49,7 @@ afterEach(async () => {
 function client(stored: readonly Row[]): FakeSevdeskClient {
   return new FakeSevdeskClient([
     version2Route,
+    regularRoute,
     sameFileRoute(stored),
     recognitionRoute(),
     voucherRoute(recognisedRow()),
