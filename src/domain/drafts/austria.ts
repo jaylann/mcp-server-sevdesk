@@ -238,7 +238,7 @@ export function needsTaxSet(rule: TaxRule): boolean {
  * The rate of the account's tax set `id` (`GET /TaxSet`), or `undefined` when the list does not
  * have it or gives no rate.
  */
-export async function loadTaxSetRate(
+async function loadTaxSetRate(
   client: SevdeskClient,
   id: number,
   signal: AbortSignal | undefined,
