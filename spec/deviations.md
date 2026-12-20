@@ -5694,7 +5694,8 @@ transaction>], "objectToDelete": <the account>}, "responseCode": 200, "exception
   requests of `/Order`, `/OrderPos`, `/Invoice`, `/InvoicePos`, `/TaxSet`).
 - **Impact:** On an Austrian 1.0 account the sales draft tools (orders, invoices, credit notes,
   recurring invoice templates) map the tax rule to that tax type with Austrian rates
-  (`src/domain/drafts/austria.ts`): rule 1 → `default` (0, 10, 13, 20 %), 21 → `custom` with the
+  (`src/domain/drafts/austria.ts`): rule 1 → `default` (0, 4.9, 10, 13, 20 %; sevDesk 1.0 takes the position rate as a free value,
+  owner check in the web app 2026-12-20), 21 → `custom` with the
   account's only active, visible 0 % tax set (refused when there is none or more than one), 3 →
   `eu`, 2 and 17 → `noteu`, 11 → `ss`; other rules are refused as German law. A stored `custom`
   draft keeps its tax set. Austrian accounts on Update 2.0 stay refused. Vouchers stay refused

@@ -134,17 +134,17 @@ describe("offers (sevdesk_order_create_draft) on an Austrian 1.0 account", () =>
       austrian(orderCreateRoutes),
     );
     expect(error.kind).toBe("validation");
-    expect(error.message).toContain("Tax rule 1 allows 0, 10, 13, 20 %.");
+    expect(error.message).toContain("Tax rule 1 allows 0, 4.9, 10, 13, 20 %.");
   });
 
-  it("refuses 4.9 % (not verified with sevDesk 1.0) and 19 % (Jungholz, Mittelberg) by name", async () => {
+  it("writes 4.9 % (basic foods since July 2026) and refuses 19 % (Jungholz, Mittelberg)", async () => {
     const at = (taxRate: number) => ({
       ...offerAt20,
       positions: [{ name: "Brot", quantity: 1, unitPrice: "10", taxRate }],
     });
-    const reduced = await refusal(orderCreateDraftTool, at(4.9), austrian(orderCreateRoutes));
-    expect(reduced.message).toContain("4.9 % rate");
-    expect(reduced.message).toContain("not verified");
+    const { prepared } = await plan(orderCreateDraftTool, at(4.9), austrian(orderCreateRoutes));
+    const positions = prepared.state.body["orderPosSave"] as unknown as Record<string, unknown>[];
+    expect(positions.map((position) => position["taxRate"])).toEqual([4.9]);
     const enclave = await refusal(orderCreateDraftTool, at(19), austrian(orderCreateRoutes));
     expect(enclave.message).toContain("Jungholz and Mittelberg");
   });

@@ -27,8 +27,12 @@ import type { SevdeskClient } from "../../sevdesk/types.js";
 import { austrianAccountMessage, type TaxRegime } from "../account-settings.js";
 import { type TaxRule, taxRuleById } from "../reference-data.js";
 
-/** Austrian VAT rates a domestic sale may carry: 0, 10, 13 and 20 % (§ 10 UStG 1994). */
-const AUSTRIAN_TAX_RATES: readonly number[] = [0, 10, 13, 20];
+/**
+ * Austrian VAT rates a domestic sale may carry: 0, 4.9, 10, 13 and 20 % (§ 10 UStG 1994; 4.9 %
+ * for certain basic foods since 1 July 2026). sevDesk 1.0 takes the position rate as a free
+ * value (the web app has a text field, not a list), so 4.9 % is written like the others.
+ */
+const AUSTRIAN_TAX_RATES: readonly number[] = [0, 4.9, 10, 13, 20];
 
 /** Rule id → Austrian name, rates and 1.0 tax type. */
 interface AustrianRuleSpec {
@@ -111,7 +115,7 @@ export function austrianRule(id: number, documents: string): TaxRule {
       kind: "validation",
       message:
         `On this Austrian sevDesk account ${documents} take tax rule ` +
-        `${AUSTRIAN_SALES_RULE_IDS.join(", ")}: 1 domestic (0, 10, 13 or 20 %), 21 reverse ` +
+        `${AUSTRIAN_SALES_RULE_IDS.join(", ")}: 1 domestic (0, 4.9, 10, 13 or 20 %), 21 reverse ` +
         "charge to EU business customers, 3 intra-community supply of goods, 2 export and 17 " +
         "services to customers outside the EU (0 %), 11 Kleinunternehmer. Tax rule " +
         `${id} is German law only.`,
@@ -142,21 +146,12 @@ export function austrianRegimeMessage(rule: TaxRule, regime: TaxRegime): string 
 }
 
 /**
- * Refuses rates the drafts do not write on an Austrian account although Austrian law has them:
- * 4.9 % (certain basic foods since 1 July 2026) is not verified with sevDesk on bookkeeping 1.0,
- * and 19 % applies only in Jungholz and Mittelberg. Throws `validation` (trusted text).
+ * Refuses the one rate Austrian law has that the drafts do not write: 19 % applies only in
+ * Jungholz and Mittelberg (sevDesk would take it, but it is wrong for any other Austrian sale).
+ * Throws `validation` (trusted text).
  */
 export function checkAustrianRates(rates: readonly (string | number | undefined)[]): void {
   const numbers = rates.filter((rate) => rate !== undefined).map(Number);
-  if (numbers.includes(4.9)) {
-    throw new SevdeskError({
-      kind: "validation",
-      message:
-        "The 4.9 % rate (certain basic foods since 1 July 2026) is not written by this server: " +
-        "whether sevDesk accepts it on a bookkeeping 1.0 account is not verified yet. Create " +
-        "the document in the sevDesk web app.",
-    });
-  }
   if (numbers.includes(19)) {
     throw new SevdeskError({
       kind: "validation",
@@ -332,12 +327,12 @@ export async function loadReverseChargeTaxSet(
 /** Preview warning on every Austrian draft (trusted text). */
 export const AUSTRIAN_DRAFT_WARNING =
   "Austrian account (chart of accounts skrAt, bookkeeping 1.0): the tax rule is written as the " +
-  "matching 1.0 tax type with Austrian rates (0, 10, 13, 20 %). The server checks the rates only, " +
+  "matching 1.0 tax type with Austrian rates (0, 4.9, 10, 13, 20 %). The server checks the rates only, " +
   "not other requirements of Austrian law (for example the customer's UID for reverse charge).";
 
 /** {@link AUSTRIAN_DRAFT_WARNING} in German, for the two-language previews. */
 export const AUSTRIAN_DRAFT_WARNING_DE =
   "Österreichisches Konto (Kontenrahmen skrAt, Buchhaltung 1.0): Die Steuerregel wird als " +
-  "passende 1.0-Steuerart mit österreichischen Steuersätzen (0, 10, 13, 20 %) geschrieben. Der " +
+  "passende 1.0-Steuerart mit österreichischen Steuersätzen (0, 4,9, 10, 13, 20 %) geschrieben. Der " +
   "Server prüft nur die Steuersätze, keine weiteren Vorgaben des österreichischen Rechts (zum " +
   "Beispiel die UID des Kunden bei Reverse Charge).";

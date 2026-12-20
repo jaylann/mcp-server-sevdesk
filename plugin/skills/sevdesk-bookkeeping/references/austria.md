@@ -13,18 +13,18 @@ what works on an Austrian account and what to keep in mind.
 - **Offers, invoices, credit notes and Abo-Rechnungen** (bookkeeping 1.0) take a tax rule, which
   the server writes as the 1.0 tax type Austrian documents carry:
 
-  | `taxRuleId` | Case                                                                  | Rates           |
-  | ----------- | --------------------------------------------------------------------- | --------------- |
-  | 1           | taxable domestic sale                                                 | 20, 13, 10, 0 % |
-  | 21          | reverse charge to an EU business customer (the account's 0 % tax set) | 0 %             |
-  | 3           | intra-community supply of goods (Art. 6 Abs. 1)                       | 0 %             |
-  | 2, 17       | export, or a service to a customer outside the EU                     | 0 %             |
-  | 11          | Kleinunternehmer (§ 6 Abs. 1 Z 27)                                    | 0 %             |
+  | `taxRuleId` | Case                                                                  | Rates                |
+  | ----------- | --------------------------------------------------------------------- | -------------------- |
+  | 1           | taxable domestic sale                                                 | 20, 13, 10, 4.9, 0 % |
+  | 21          | reverse charge to an EU business customer (the account's 0 % tax set) | 0 %                  |
+  | 3           | intra-community supply of goods (Art. 6 Abs. 1)                       | 0 %                  |
+  | 2, 17       | export, or a service to a customer outside the EU                     | 0 %                  |
+  | 11          | Kleinunternehmer (§ 6 Abs. 1 Z 27)                                    | 0 %                  |
 
   On a Kleinunternehmer account the default is 11, and 21, 2 and 17 stay allowed (reverse
   charge applies to them too); 1 and 3 are refused. An underachievement credit note without
   `taxRuleId` keeps the tax type of the invoice it reduces. German rules (§ 13b, OSS, …),
-  German rates, 4.9 % and 19 % (not verified with sevDesk 1.0), provision credit notes and
+  German rates, 19 % (Jungholz and Mittelberg only), provision credit notes and
   Austrian accounts on Update 2.0 are refused. The server checks the rates only: the
   customer's UID for reverse charge and the invoice texts stay the user's job.
 
@@ -46,7 +46,7 @@ what works on an Austrian account and what to keep in mind.
 ## Rates and texts (UStG 1994)
 
 - **Rates** (§ 10): 20 % standard, 10 % and 13 % reduced (for example food, books, some
-  services), 19 % for Jungholz and Mittelberg. The U 30 2026 also has a line for 4.9 %.
+  services), 4.9 % for certain basic foods since 1 July 2026, 19 % for Jungholz and Mittelberg.
 - **Invoices** (§ 11): an invoice above 10,000 EUR gross needs the recipient's UID. With
   reverse charge the invoice names both UIDs and says that the tax liability passes to the
   recipient ("Übergang der Steuerschuld auf den Leistungsempfänger").
