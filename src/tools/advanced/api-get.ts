@@ -33,7 +33,7 @@ const input = z.strictObject({
       z.union([z.string().max(MAX_QUERY_VALUE_LENGTH), z.number(), z.boolean()]),
     )
     .refine((query) => Object.keys(query).length <= MAX_QUERY_KEYS, {
-      message: `At most ${MAX_QUERY_KEYS} query parameters.`,
+      error: `At most ${MAX_QUERY_KEYS} query parameters.`,
     })
     .meta({ maxProperties: MAX_QUERY_KEYS })
     .optional()

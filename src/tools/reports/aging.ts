@@ -19,7 +19,7 @@ const READ_ANNOTATIONS = {
 
 const asOf = z
   .string()
-  .refine(isIsoDate, { message: "expected a calendar date as YYYY-MM-DD" })
+  .refine(isIsoDate, { error: "expected a calendar date as YYYY-MM-DD" })
   .optional()
   .describe(
     "Reference day (Stichtag), YYYY-MM-DD, today or later; default today (Berlin). sevDesk " +

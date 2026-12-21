@@ -1,4 +1,4 @@
-<!-- translated-from: docs/architecture.md sha256:9af192f0c73a -->
+<!-- translated-from: docs/architecture.md sha256:f69e48ee20c1 -->
 
 # Architektur
 

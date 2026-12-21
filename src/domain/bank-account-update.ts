@@ -94,7 +94,7 @@ export const ibanInput = z
   .string()
   .transform((value) => value.replace(/\s+/g, "").toUpperCase())
   .refine((value) => /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(value) && ibanChecksumOk(value), {
-    message: "expected a valid IBAN (country code, check digits, account number)",
+    error: "expected a valid IBAN (country code, check digits, account number)",
   });
 
 /** A BIC (SWIFT code) of 8 or 11 characters; becomes upper case. */
@@ -102,7 +102,7 @@ export const bicInput = z
   .string()
   .transform((value) => value.trim().toUpperCase())
   .refine((value) => /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/.test(value), {
-    message: "expected a BIC of 8 or 11 letters and digits",
+    error: "expected a BIC of 8 or 11 letters and digits",
   });
 
 /** ISO 13616: the IBAN with its first four characters moved to the end, as a number, mod 97 = 1. */

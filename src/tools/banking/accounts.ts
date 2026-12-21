@@ -41,7 +41,7 @@ export const bankAccountsListTool = defineTool({
   input: z.strictObject({
     asOf: z
       .string()
-      .refine(isIsoDate, { message: "expected a calendar date as YYYY-MM-DD" })
+      .refine(isIsoDate, { error: "expected a calendar date as YYYY-MM-DD" })
       .optional()
       .describe("Balance at the end of this day, YYYY-MM-DD; default today (Berlin)."),
     includeArchived: z

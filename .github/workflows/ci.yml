@@ -34,6 +34,11 @@ jobs:
         run: pnpm lint
       - name: Prettier
         run: pnpm format:check
+      # German pages whose English page changed since their translation (a warning, not a failure):
+      # the website notes them as "English is newer". Refresh a page's hash once it is translated
+      # (docs/contributing/changes.md#changing-a-doc-page).
+      - name: German translations
+        run: node scripts/translations.ts --github
 
   typecheck:
     name: Typecheck
@@ -127,7 +132,7 @@ jobs:
         with:
           persist-credentials: false
       - name: typos
-        uses: crate-ci/typos@4c8b7f51ca60df14e3c5ca82770dfbbe6c3dae85 # v1.52.0
+        uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888 # v1.52.2
 
   # Packs the npm tarball, installs it into an empty directory outside the repository (so nothing
   # resolves from the repo's node_modules) and runs the stdio and HTTP smoke tests against the
