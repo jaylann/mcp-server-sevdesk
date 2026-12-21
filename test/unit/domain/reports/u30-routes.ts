@@ -29,7 +29,7 @@ export interface PartySpec {
 export const AUSTRIAN_SUPPLIER: PartySpec = { id: 1003, vatNumber: "ATU12345678" };
 
 /** `GET /Contact`, `GET /ContactAddress` and the country table for `parties`. */
-export function partyRoutes(parties: readonly PartySpec[]): FakeRoute[] {
+function partyRoutes(parties: readonly PartySpec[]): FakeRoute[] {
   return [
     {
       path: "/Contact",
@@ -97,7 +97,7 @@ export interface DocSpec extends Partial<Omit<DocumentSpec, "id" | "date" | "net
 }
 
 /** One document with one position (net 100 at `rate` unless given). */
-export function u30Doc(spec: DocSpec): ScenarioDocument {
+function u30Doc(spec: DocSpec): ScenarioDocument {
   const { kind = "invoice", taxType = "default", rate, extra = {}, positions, ...rest } = spec;
   const id = spec.id ?? 1;
   const net = spec.net ?? "100";

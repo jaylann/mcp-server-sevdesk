@@ -163,7 +163,7 @@ describe("a regime switch since the document was written", () => {
     );
     const regular = await plan(
       orderUpdateDraftTool,
-      { id: 3102, header: "Neuer Titel" },
+      { id: 3102, header: "Neue Fassung" },
       austrian(orderUpdateRoutes, ...storedOrderRoutes({ taxType: "ss" }, "0")),
     );
     expect(regular.prepared.preview.warnings.join("\n")).toMatch(/keeps tax rule 11 /);
@@ -176,7 +176,7 @@ describe("a regime switch since the document was written", () => {
     const row = templateRow({ taxRule: null, taxType: "default" });
     const { prepared } = await plan(
       invoiceUpdateRecurringTool,
-      { id: 2301, header: "Neuer Titel" },
+      { id: 2301, header: "Neue Fassung" },
       austrianSmall(templateChangeRoutes(row, templatePositionRows())),
     );
     expect(prepared.preview.warnings.join("\n")).toContain("keeps tax rule 1 ");
@@ -370,7 +370,7 @@ describe("tax sets", () => {
   it("an update of the title only does not read them", async () => {
     const { client, prepared } = await plan(
       orderUpdateDraftTool,
-      { id: 3102, header: "Neuer Titel" },
+      { id: 3102, header: "Neue Fassung" },
       austrian(orderUpdateRoutes, ...storedOrderRoutes(own, "0")),
     );
     expect(client.callsTo("/TaxSet")).toHaveLength(0);
@@ -425,7 +425,7 @@ describe("every stored tax setting under both regulations", () => {
     custom,
   ];
   const changes = [
-    { header: "Neuer Titel" },
+    { header: "Neue Fassung" },
     { taxText: "Neuer Text" },
     { positions: [{ ...position, taxRate: 0 }] },
   ];
