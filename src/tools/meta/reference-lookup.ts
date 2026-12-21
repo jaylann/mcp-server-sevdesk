@@ -20,6 +20,7 @@ import {
   STATUS_CODES,
   STATUS_OBJECT_TYPES,
   TAX_RULES,
+  TAX_RULES_NOTE,
 } from "../../domain/reference-data.js";
 import { listTextTemplates } from "../../domain/text-templates.js";
 import { listUsers, userDtoSchema } from "../../domain/users.js";
@@ -212,6 +213,7 @@ const output = z.object({
     .nullable()
     .describe("Effective receipt_guidance page size; null for unpaged kinds."),
   truncated: z.boolean().describe("True when sevDesk reported more entries than were fetched."),
+  note: z.string().optional().describe("What the list does not say (kind tax_rules)."),
   taxRules: z.array(taxRuleItem).optional(),
   contactCategories: z.array(contactCategoryItem).optional(),
   statusCodes: z.array(statusCodeItem).optional(),
@@ -565,7 +567,11 @@ async function lookup(
       const taxRules = items.filter((rule) =>
         keep(rule.id, rule.code, rule.nameDe, rule.nameEn, rule.direction, rule.note),
       );
-      return { ...counts(kind, "reference", items.length, taxRules.length), taxRules };
+      return {
+        ...counts(kind, "reference", items.length, taxRules.length),
+        note: TAX_RULES_NOTE,
+        taxRules,
+      };
     }
     case "contact_categories": {
       const contactCategories = CONTACT_CATEGORIES.filter((category) =>

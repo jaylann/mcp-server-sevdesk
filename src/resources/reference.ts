@@ -4,7 +4,7 @@
  */
 import type { McpServer } from "@modelcontextprotocol/server";
 
-import { STATUS_CODES, TAX_RULES } from "../domain/reference-data.js";
+import { STATUS_CODES, TAX_RULES, TAX_RULES_NOTE } from "../domain/reference-data.js";
 
 const JSON_MIME_TYPE = "application/json";
 /** Built-in data changes only with a new server version. */
@@ -26,8 +26,8 @@ const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
     title: "Tax rules (Steuerregeln)",
     description:
       "sevDesk Update 2.0 tax rules with ids, codes, allowed tax rates and unsupported use " +
-      "cases (e.g. 1 = steuerpflichtig, 11 = Kleinunternehmer §19).",
-    content: () => ({ taxRules: TAX_RULES }),
+      "cases (e.g. 1 = steuerpflichtig, 11 = Kleinunternehmer §19), for German accounts.",
+    content: () => ({ note: TAX_RULES_NOTE, taxRules: TAX_RULES }),
   },
   {
     name: "reference-status-codes",

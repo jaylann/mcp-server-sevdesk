@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:8e100e9b41df -->
+<!-- translated-from: README.md sha256:f61b506d451a -->
 
 <!-- Nur die Breite: mit einer Höhe dazu zeichnet GitHub einen getönten Kasten hinter das Bild. -->
 <p align="center"><img src="https://raw.githubusercontent.com/jaylann/mcp-server-sevdesk/main/assets/logo.svg" alt="" width="96"></p>
@@ -192,7 +192,8 @@ E-Rechnungen mit. Installation und Einrichtung: [Das Plugin](docs/clients/claude
   [Änderungen](docs/contributing/changes.de.md) · [Tests](docs/contributing/testing.de.md) ·
   [Aufnahmesitzung](docs/recording-session.de.md)
 
-**Als Nächstes** in 1.x: Briefe per Post versenden und sevDesk-Konten in Österreich.
+**Als Nächstes** in 1.x: Briefe per Post versenden und mehr für sevDesk-Konten in Österreich
+([was heute geht](docs/faq.de.md#unterstützt-es-sevdesk-in-österreich)).
 Das [Changelog](CHANGELOG.md) listet jedes Release.
 
 ## Mitwirken

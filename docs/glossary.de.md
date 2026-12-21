@@ -1,4 +1,4 @@
-<!-- translated-from: docs/glossary.md sha256:98c25df4fabe -->
+<!-- translated-from: docs/glossary.md sha256:682e99822b2f -->
 
 # Glossar
 
@@ -59,6 +59,7 @@ jeder Begriff wichtig ist. Die Begriffe des Servers selbst stehen am Ende.
 | Umsatzsteuer, Vorsteuer              | output VAT, input VAT              | Die auf Umsätze berechnete Umsatzsteuer und die auf Einkäufe gezahlte, abziehbare Umsatzsteuer.                              | [Anleitung Auswertungen](guides/evaluations.de.md#umsatzsteuer-auswertung)                     |
 | Reverse Charge (§ 13b UStG)          | reverse charge                     | Der Kunde schuldet die Umsatzsteuer, nicht der Lieferant.                                                                    | Steuerregeln 5, 12–14, 21                                                                      |
 | Umsatzsteuer-Voranmeldung (UStVA)    | VAT pre-return                     | Die monatliche oder vierteljährliche Umsatzsteuer-Meldung an das Finanzamt.                                                  | [`sevdesk_vat_summary`](tools.md#sevdesk_vat_summary), [`vat_precheck`](tools.md#vat_precheck) |
+| Umsatzsteuervoranmeldung (UVA, U 30) | Austrian VAT pre-return            | Das österreichische Gegenstück zur UStVA, mit dem Formular U 30 über FinanzOnline.                                           | [`sevdesk_vat_preview_at`](tools.md#sevdesk_vat_preview_at)                                    |
 | Kennzahl (Kz)                        | form line                          | Ein nummeriertes Feld des UStVA-Formulars, z. B. Kz 81 oder Kz 83.                                                           | [`sevdesk_vat_summary`](tools.md#sevdesk_vat_summary)                                          |
 | Zusammenfassende Meldung (ZM)        | EC sales list                      | Die Meldung innergemeinschaftlicher Lieferungen und Leistungen je USt-IdNr. des Abnehmers.                                   | [`sevdesk_vat_summary`](tools.md#sevdesk_vat_summary)                                          |
 | Soll-, Istversteuerung               | accrual, cash basis                | Umsatzsteuer fällig mit der Rechnung oder mit der Zahlung.                                                                   | `basis` der Steuerauswertungen                                                                 |

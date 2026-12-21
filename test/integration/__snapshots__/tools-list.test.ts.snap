@@ -1998,7 +1998,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -2506,7 +2506,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -3129,7 +3129,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -3173,7 +3173,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
           "type": "string",
         },
         "taxRuleId": {
-          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/10/13/20 %), 2, 3, 11, 17 or 21.",
+          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/4.9/10/13/20 %), 2, 3, 11, 17 or 21.",
           "exclusiveMinimum": 0,
           "type": "integer",
         },
@@ -3382,7 +3382,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -3430,7 +3430,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
           "type": "string",
         },
         "taxRuleId": {
-          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/10/13/20 %), 2, 3, 11, 17 or 21.",
+          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/4.9/10/13/20 %), 2, 3, 11, 17 or 21.",
           "exclusiveMinimum": 0,
           "type": "integer",
         },
@@ -3998,7 +3998,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -4196,7 +4196,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -4641,7 +4641,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -4685,7 +4685,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
           "type": "string",
         },
         "taxRuleId": {
-          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/10/13/20 %), 2, 3, 11, 17 or 21.",
+          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/4.9/10/13/20 %), 2, 3, 11, 17 or 21.",
           "exclusiveMinimum": 0,
           "type": "integer",
         },
@@ -5093,7 +5093,7 @@ exports[`tools/list > SEVDESK_ALLOW=all with all toolsets 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -8227,7 +8227,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -8557,7 +8557,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -8942,7 +8942,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -8986,7 +8986,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
           "type": "string",
         },
         "taxRuleId": {
-          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/10/13/20 %), 2, 3, 11, 17 or 21.",
+          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/4.9/10/13/20 %), 2, 3, 11, 17 or 21.",
           "exclusiveMinimum": 0,
           "type": "integer",
         },
@@ -9372,7 +9372,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -9777,7 +9777,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",
@@ -9821,7 +9821,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
           "type": "string",
         },
         "taxRuleId": {
-          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/10/13/20 %), 2, 3, 11, 17 or 21.",
+          "description": "Tax rule (Steuerregel) id: 1 taxable domestic revenue (default), 2 exports, 3 intra-EU supplies, 4 tax-exempt §4, 5 reverse charge §13b, 11 Kleinunternehmer §19, 17 not taxable in Germany, 18–20 One-Stop-Shop, 21 reverse charge for EU services. Details: sevdesk_reference_lookup kind=tax_rules. Austrian accounts (sevdesk_account_info country AT) take 1 (0/4.9/10/13/20 %), 2, 3, 11, 17 or 21.",
           "exclusiveMinimum": 0,
           "type": "integer",
         },
@@ -10080,7 +10080,7 @@ exports[`tools/list > SEVDESK_ALLOW=write 1`] = `
                 ],
               },
               "taxRate": {
-                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
+                "description": "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be left out only when the rule allows a single rate (e.g. 0 for rule 11).",
                 "type": [
                   "string",
                   "number",

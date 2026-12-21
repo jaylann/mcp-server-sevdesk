@@ -23,31 +23,54 @@ what works on an Austrian account and what to keep in mind.
 
   On a Kleinunternehmer account the default is 11, and 21, 2 and 17 stay allowed (reverse
   charge applies to them too); 1 and 3 are refused. An underachievement credit note without
-  `taxRuleId` keeps the tax type of the invoice it reduces. German rules (§ 13b, OSS, …),
-  German rates, 19 % (Jungholz and Mittelberg only), provision credit notes and
-  Austrian accounts on Update 2.0 are refused. The server checks the rates only: the
-  customer's UID for reverse charge and the invoice texts stay the user's job.
+  `taxRuleId` keeps the tax type and the tax text of the invoice it reduces; one for an invoice
+  from before a change between regular taxation and Kleinunternehmer is refused (sevDesk web app
+  or tax adviser). Other rules (§ 13b, OSS, …), other countries' rates, 19 % (Jungholz and
+  Mittelberg only), provision credit notes and Austrian accounts on Update 2.0 are refused.
 
-- **`sevdesk_vat_preview_at`**: a preview of the Umsatzsteuervoranmeldung (U 30): Kz 000, the rate
-  lines (022 20 %, 029 10 %, 006 13 %), 017 and 016, input VAT (060), and the ZM candidates.
-  Reverse-charge services to EU business customers (supplied in another EU state, § 3a Abs. 6)
-  go to the ZM only, not into Kz 000 or 021; sales to buyers with an `ATU` UID are listed
-  apart. Domestic sales count in the month of supply, one month later at most when the
-  invoice is written after that month; input VAT counts once the invoice exists, at Austrian
-  rates only, and not at all on a Kleinunternehmer account. The Zahllast (095) comes only when
-  every amount is classified (advance invoices, credit notes without a known booking category
-  and foreign VAT withhold it). Exports versus services abroad (`noteu`) and reverse charge
-  received are listed apart, to place by hand; invoices dated more than 62 days from the
-  period are not read. It is not a filing: file via FinanzOnline after checking every figure.
+  The server checks the rates only: the customer's UID for reverse charge and the invoice texts
+  stay the user's job. For rule 21 the preview names the tax set it writes: check that it is the
+  reverse-charge one. No Austrian draft was saved through the server for testing yet, so check the
+  result in sevDesk.
+
+- **`sevdesk_vat_preview_at`**: a preview of the Umsatzsteuervoranmeldung (U 30), see
+  [below](#vat-pre-check-u-30).
 - **Refused** (German law): `sevdesk_vat_summary` (UStVA), the `vat` and `reverse_charge`
   audits, `sevdesk_tax_rule_suggest`, the e-invoice preflight (XRechnung/ZUGFeRD), sevDesk's
-  receipt guidance, and vouchers (Belege) with tax rules. Record vouchers in the sevDesk web app.
+  receipt guidance and recognition, and every voucher write. Record vouchers (Belege) in the
+  sevDesk web app.
+
+## VAT pre-check (U 30)
+
+Tiers: `read`. The server files nothing: the UVA goes through FinanzOnline, due on the 15th of the
+second month after the period; the ZM is due at the end of the month after it.
+
+1. Ask whether the business is taxed on supplies (Sollbesteuerung) or on payment
+   (Istbesteuerung, § 17: freelancers, and businesses not required to keep books with up to
+   110,000 EUR turnover, by default). The preview is accrual only: for Istbesteuerung its figures
+   belong to other periods. Say so and use it only to check completeness.
+2. Completeness for the period: unbooked transactions (`sevdesk_transactions_list`) and drafts
+   (`sevdesk_vouchers_list`, `sevdesk_invoices_list`). Drafts do not count.
+3. `sevdesk_vat_preview_at` for the month or quarter:
+   - Lines: Kz 000, 022 (20 %), 029 (10 %), 006 (13 %), 124 (4.9 %, supplies since July 2026), 017
+     (goods to EU businesses), 016 (Kleinunternehmer), 060 (input VAT).
+   - Month: a sale counts in the month of supply, one month later at most when the invoice is
+     written after it. Services to EU businesses stay in the month of supply; they go into the ZM
+     only, not into Kz 000 or 021. Input VAT counts once supply and invoice exist.
+   - Kz 095 (Zahllast) is given only when nothing is open. Work through `apart` and the notes with
+     the user: exports or services abroad (`noteu`), 19 % and other rates, buyers without an EU
+     UID, suppliers abroad, reverse charge received, payments before the supply, credit notes
+     without a booking category.
+   - `coverage.suppliersUnidentified`: these suppliers have no UID or address in sevDesk and were
+     taken as Austrian. Check them, foreign VAT is not deductible here.
+4. `sevdesk_records_audit` with `check: duplicates` and `check: recurring_gaps` work; `vat` and
+   `reverse_charge` are refused.
 
 ## Rates and texts (UStG 1994)
 
 - **Rates** (§ 10): 20 % standard, 10 % and 13 % reduced (for example food, books, some
   services), 4.9 % for certain basic foods since 1 July 2026, 19 % for Jungholz and Mittelberg.
-- **Invoices** (§ 11): an invoice above 10,000 EUR gross needs the recipient's UID. With
+- **Invoices** (§ 11): an invoice above 10,000 EUR gross to a business needs the recipient's UID. With
   reverse charge the invoice names both UIDs and says that the tax liability passes to the
   recipient ("Übergang der Steuerschuld auf den Leistungsempfänger").
 - **Kleinunternehmer** (§ 6 Abs. 1 Z 27): exempt without input VAT deduction; the invoice says so.
@@ -78,6 +101,8 @@ via the Unternehmensserviceportal or PEPPOL). The German XRechnung/ZUGFeRD rules
 
 - UStG 1994 (consolidated): [RIS](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873)
 - U 30 form 2026 (BMF): [formulare.bmf.gv.at](https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfs/2026/U30.pdf)
+- BMF guides: [U 1a](https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfd/2023/U1a.pdf) (what each
+  Kennzahl holds), [U 13a](https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfd/9999/U13a.pdf) (ZM)
 - Umsatzsteuervoranmeldung (USP): [usp.gv.at](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/entstehen-der-steuerschuld-und-pflichten/umsatzsteuervoranmeldung.html)
 - E-Rechnung an den Bund: [erb.gv.at](https://www.erb.gv.at)
 - Tool reference of this server:

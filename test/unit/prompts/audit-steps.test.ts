@@ -48,6 +48,14 @@ describe.each(["month_end_close", "vat_precheck"])("%s", (name) => {
     );
   });
 
+  it("names the Austrian way before the German VAT steps", () => {
+    const text = textOf(planned(name, testConfig()));
+    const austria = text.indexOf("`sevdesk_vat_preview_at` with `year: 2026, month: 10`");
+    expect(austria).toBeGreaterThan(0);
+    expect(austria).toBeLessThan(text.indexOf("`sevdesk_vat_summary` with"));
+    expect(text).toContain("15th of the second month after the period");
+  });
+
   it("checks a receipt folder only where the server reads local folders", () => {
     const local = textOf(planned(name, testConfig({ fileDirs: ["/srv/belege"] })));
     expect(local).toContain(`\`${FOLDER_TOOL}\` with that folder (ask me which one) and`);

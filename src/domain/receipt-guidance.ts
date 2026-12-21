@@ -44,15 +44,13 @@ type ReceiptType = (typeof RECEIPT_TYPES)[number];
 
 /**
  * Rate words sevDesk uses in `taxRates` (seen: ZERO, SEVEN, NINETEEN; the others by analogy).
- * TEN, TWELVE, THIRTEEN and TWENTY are the Austrian rates (10, 13, 20 % and 12 % for wine from
- * the farm); not seen yet, since sevDesk refuses the guidance for Austrian accounts (issue #10).
+ * TEN, THIRTEEN and TWENTY are Austrian rates; not seen yet, since sevDesk refuses the guidance for Austrian accounts (issue #10).
  */
 const RATE_WORDS: Readonly<Record<string, number>> = {
   ZERO: 0,
   FIVE: 5,
   SEVEN: 7,
   TEN: 10,
-  TWELVE: 12,
   THIRTEEN: 13,
   SIXTEEN: 16,
   NINETEEN: 19,

@@ -1,4 +1,4 @@
-<!-- translated-from: docs/guides/evaluations.md sha256:a69e6f6b535b -->
+<!-- translated-from: docs/guides/evaluations.md sha256:2e23f9893c7e -->
 
 # Auswertungen und Exporte
 
@@ -389,8 +389,10 @@ Was sie leisten und was bei dir bleibt:
   kürzere Bereiche geteilt, was ein paar Abrufe mehr kostet. Nur ein einzelner Tag mit mehr als
   1.000 Dokumenten einer Art muss seitenweise gelesen werden; das Ergebnis sagt dann, dass
   Dokumente dieses Tages fehlen können, und gilt als unvollständig.
-- **Nur deutsche Konten.** Steuerregeln und UStVA-Zeilen folgen deutschem Recht; österreichische
-  Konten werden in 1.0 nicht unterstützt.
+- **Deutsches Recht.** Steuerregeln und UStVA-Zeilen folgen deutschem Recht. Mit einem
+  österreichischen Konto werden die Umsatzsteuer-Auswertung und die Umsatzsteuer-Prüfungen
+  abgelehnt; [`sevdesk_vat_preview_at`](../tools.md#sevdesk_vat_preview_at) zeigt dort eine
+  Vorschau der U 30 ([FAQ](../faq.de.md#unterstützt-es-sevdesk-in-österreich)).
 
 Entwürfe zählen nie, und nicht gebuchte Kontoumsätze bedeuten oft fehlende Belege. Der Prompt
 [`vat_precheck`](../tools.md#vat_precheck) prüft beides, bevor er die Auswertung startet.

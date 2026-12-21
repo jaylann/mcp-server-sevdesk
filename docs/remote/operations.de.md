@@ -1,4 +1,4 @@
-<!-- translated-from: docs/remote/operations.md sha256:11b78502d84f -->
+<!-- translated-from: docs/remote/operations.md sha256:5c207cc4aec0 -->
 
 # Den Server betreiben
 
@@ -138,7 +138,7 @@ Zugangsspeicher und gibt die Sperre frei.
   Freigabe-Postfach und den Dateiseiten vorbehalten, damit diese erreichbar bleiben, während `/mcp`
   ausgelastet ist; `/mcp` selbst antwortet mit 503, sobald seine 56 belegt sind, was sieben Konten
   an ihrer Grenze bewirken können. Eine Anfrage darf 120 Sekunden dauern; die Steuerberichte
-  (`sevdesk_vat_summary`, `sevdesk_profit_and_loss`) und die Prüfungen (`sevdesk_records_audit`)
+  (`sevdesk_vat_summary`, `sevdesk_vat_preview_at`, `sevdesk_profit_and_loss`) und die Prüfungen (`sevdesk_records_audit`)
   hören nach 90 Sekunden auf zu lesen und geben zurück, was sie haben, als unvollständig markiert.
   Diese Zahlen sind fest. Das Belegarchiv (`sevdesk_archive_export`) gibt sevDesk bis zu 5 Minuten
   für das ZIP, auf einem entfernten Server endet die Anfrage aber trotzdem nach 120 Sekunden, und

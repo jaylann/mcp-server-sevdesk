@@ -29,6 +29,8 @@ import { voucherImportEInvoiceTool } from "../../../src/tools/vouchers/import-ei
 import { voucherRecognizeReceiptTool } from "../../../src/tools/vouchers/recognize-receipt.js";
 import { type FakeRoute, FakeSevdeskClient, testContext } from "../../helpers/fake-client.js";
 import { prepareWrite } from "../../helpers/write-tools.js";
+import { u30Routes, u30Scenario } from "../domain/reports/u30-routes.js";
+import { AUSTRIA_SMALL } from "./drafts/austria-routes.js";
 import { invoiceCreateArgs, invoiceCreateRoutes, withRoutes } from "./drafts/routes.js";
 import {
   draftRow,
@@ -90,12 +92,38 @@ describe("sevdesk_account_info on an Austrian account", () => {
     expect(result.data.chartOfAccounts).toBe("skrat");
     expect(result.data.taxRegime).toBe("regular");
     expect(result.data.notes[1]).toMatch(
-      /^Austrian account \(chart of accounts skrAt\): VAT rates/,
+      /^Austrian account \(chart of accounts skrAt\)\. It charges VAT: .*0, 4\.9, 10, 13 or 20 %/,
     );
     expect(result.data.notes.join(" ")).not.toContain("0, 7 or 19 %");
     expect(result.summary).toBe(
       "sevDesk bookkeeping system 1.0, Austrian account, regular VAT, 2 users; allowed tiers: read.",
     );
+  });
+});
+
+describe("the account notes follow the regulation and the version", () => {
+  const info = async (account: FakeRoute, version: FakeRoute) => {
+    const fake = new FakeSevdeskClient([
+      version,
+      { path: "/SevUser", response: { fixture: "meta/sev-users.json" } },
+      account,
+    ]);
+    const result = await accountInfoTool.handler({}, testContext(fake));
+    return { notes: result.data.notes.join(" "), summary: result.summary };
+  };
+
+  it("offer a Kleinunternehmer only the rules that work there, in Austrian terms", async () => {
+    const { notes, summary } = await info(AUSTRIA_SMALL, version1Route);
+    expect(notes).toContain("use tax rule 11 (the default)");
+    expect(notes).toContain("1 and 3 are refused");
+    expect(`${notes} ${summary}`).not.toContain("§19");
+    expect(summary).toContain("Austrian account, Kleinunternehmer,");
+  });
+
+  it("offer nothing but reading on Update 2.0", async () => {
+    const { notes } = await info(AUSTRIA, version2Route);
+    expect(notes).toContain("on Update 2.0: only reading works");
+    expect(notes).not.toContain("take taxRuleId 1");
   });
 });
 
@@ -109,9 +137,8 @@ describe("German-law features are refused on an Austrian account", () => {
       ),
       fake,
     );
-    expect(error.message).toContain(
-      "The VAT summary (UStVA boxes, ZM; use sevdesk_vat_preview_at for the U 30)",
-    );
+    expect(error.message).toContain("Use sevdesk_vat_preview_at");
+    expect(error.message).not.toContain("web app");
     expect(fake.calls.map((call) => call.path)).toEqual(["/SevClient"]);
   });
 
@@ -265,6 +292,16 @@ describe("sevdesk_vat_preview_at (U 30)", () => {
     expect(vatPreviewAtTool.output.parse(result.data)).toEqual(result.data);
     expect(result.data.lines).toEqual([]);
     expect(result.summary).toContain("(not a filing)");
+  });
+
+  it("passes the account's regulation on: no input VAT for a Kleinunternehmer", async () => {
+    const purchase = u30Scenario([{ kind: "expense_voucher", date: "2026-11-05", rate: "20" }]);
+    const fake = new FakeSevdeskClient([AUSTRIA_SMALL, VERSION_1, ...u30Routes(purchase)]);
+    const { data } = await vatPreviewAtTool.handler(args, testContext(fake));
+    expect(vatPreviewAtTool.output.parse(data)).toEqual(data);
+    expect(data.inputTaxNotDeductible?.amount).toBe("20.00");
+    expect(data.estimate?.amount.amount).toBe("0.00");
+    expect(fake.writes()).toEqual([]);
   });
 
   it("is refused on a German account and on an Austrian account on Update 2.0", async () => {

@@ -178,7 +178,8 @@ and configuring it: [The plugin](docs/clients/claude-code.md#the-plugin).
   [Changes](docs/contributing/changes.md) · [Testing](docs/contributing/testing.md) ·
   [Recording session](docs/recording-session.md)
 
-**What's next** in 1.x: sending letters by post and sevDesk accounts in Austria.
+**What's next** in 1.x: sending letters by post and more for sevDesk accounts in Austria
+([what works today](docs/faq.md#does-it-support-sevdesk-in-austria)).
 The [changelog](CHANGELOG.md) lists every release.
 
 ## Contributing

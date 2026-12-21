@@ -128,7 +128,7 @@ lock.
   64, 8 are kept for token refresh, sign-in, the approval inbox and the file pages, so those stay
   reachable while `/mcp` is busy; `/mcp` itself answers 503 once its 56 are taken, which seven
   accounts at their limit can cause. A request may take 120 seconds; the tax reports
-  (`sevdesk_vat_summary`, `sevdesk_profit_and_loss`) and the audits (`sevdesk_records_audit`) stop
+  (`sevdesk_vat_summary`, `sevdesk_vat_preview_at`, `sevdesk_profit_and_loss`) and the audits (`sevdesk_records_audit`) stop
   reading after 90 seconds and return what they have, marked incomplete. These numbers are fixed.
   The document archive (`sevdesk_archive_export`) gives sevDesk up to 5 minutes for the ZIP, but
   on a remote server the request still ends after 120 seconds, and its download link must fit the

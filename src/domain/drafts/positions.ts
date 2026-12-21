@@ -65,7 +65,7 @@ const positionShape = {
   taxRate: amountInput({ places: 2 })
     .optional()
     .describe(
-      "Umsatzsteuersatz in percent, e.g. 19, 7 or 0; must be allowed by the tax rule. May be " +
+      "Umsatzsteuersatz in percent, e.g. 19, 7 or 0 (Austria: 20, 13, 10, 4.9 or 0); must be allowed by the tax rule. May be " +
         "left out only when the rule allows a single rate (e.g. 0 for rule 11).",
     ),
   unitId: positiveId

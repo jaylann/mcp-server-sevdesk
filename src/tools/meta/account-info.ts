@@ -107,7 +107,7 @@ export const accountInfoTool = defineTool({
       data,
       summary:
         `sevDesk bookkeeping system ${version}, ${country === "AT" ? "Austrian account, " : ""}` +
-        `${REGIME_SUMMARY[regime]}, ` +
+        `${country === "AT" && regime === "small_business" ? "Kleinunternehmer" : REGIME_SUMMARY[regime]}, ` +
         `${plural(users.total, "user")}; allowed tiers: ${allowedTiers.join(", ")}.`,
     };
   },
@@ -134,15 +134,38 @@ const REGIME_NOTES: Readonly<Record<RegimeInfo, string>> = {
     "whether a tax rule fits the account; their previews say so.",
 };
 
-const AUSTRIA_NOTE =
-  "Austrian account (chart of accounts skrAt): VAT rates are 20, 13, 10 and 4.9 % (Austrian UStG). " +
-  "Offers, invoices and credit notes (bookkeeping 1.0) take taxRuleId 1 (domestic, 0, 4.9, 10, " +
-  "13 or 20 %), 21 (reverse charge to EU businesses, 0 %), 3 (intra-community supply of goods), 2 " +
-  "or 17 (customers outside the EU) or 11 (Kleinunternehmer); the server writes the matching " +
-  "1.0 tax type. sevdesk_vat_preview_at previews the U 30 (not a filing). " +
-  "sevdesk_vat_summary, the vat and reverse_charge audits, " +
-  "sevdesk_tax_rule_suggest, the e-invoice preflight, the receipt guidance and vouchers apply " +
-  "German law and are refused. Reading works; amounts are as sevDesk stores them.";
+/**
+ * What works on an Austrian account of this version and regulation (issue #10). Each sentence names
+ * only tools and rules that do work there, so following it never ends in a refusal.
+ */
+function austrianNotes(version: SystemVersion, regime: RegimeInfo): string[] {
+  const refused =
+    "sevdesk_vat_summary, the vat and reverse_charge audits, sevdesk_tax_rule_suggest, the " +
+    "e-invoice preflight, the receipt guidance, receipt recognition and all voucher writes apply " +
+    "German law and are refused";
+  if (version !== "1.0") {
+    return [
+      "Austrian account (chart of accounts skrAt) on Update 2.0: only reading works. Sales drafts " +
+        "and recurring invoices, the U 30 preview (sevdesk_vat_preview_at) and everything that " +
+        `applies German law are refused: ${refused}.`,
+    ];
+  }
+  const rules =
+    regime === "small_business"
+      ? "It uses the Kleinunternehmer exemption (§ 6 Abs. 1 Z 27 UStG 1994): offers, invoices, " +
+        "credit notes and recurring invoices show no VAT and use tax rule 11 (the default), 21 " +
+        "for services to EU businesses, or 2 or 17 for customers outside the EU; 1 and 3 are " +
+        "refused."
+      : "It charges VAT: offers, invoices, credit notes and recurring invoices take taxRuleId 1 " +
+        "(domestic, 0, 4.9, 10, 13 or 20 %; the default), 21 (reverse charge to EU businesses), 3 " +
+        "(intra-community supply of goods), or 2 or 17 (customers outside the EU), all but 1 at 0 %.";
+  return [
+    `Austrian account (chart of accounts skrAt). ${rules} The server writes the matching 1.0 tax ` +
+      "type.",
+    "sevdesk_vat_preview_at previews the U 30 (not a filing). " +
+      `${refused}. Reading works; amounts are as sevDesk stores them.`,
+  ];
+}
 
 /** Trusted guidance sentences; no upstream text. */
 function accountNotes(
@@ -158,7 +181,7 @@ function accountNotes(
         "sevdesk_reference_lookup kind=tax_rules), positions an accountDatev."
       : "Bookkeeping system 1.0: documents use taxType (default, eu, noteu, ss) instead of " +
         "taxRule.",
-    country === "AT" ? AUSTRIA_NOTE : REGIME_NOTES[regime],
+    ...(country === "AT" ? austrianNotes(version, regime) : [REGIME_NOTES[regime]]),
   ];
   if (allowedTiers.length === 1) {
     notes.push(

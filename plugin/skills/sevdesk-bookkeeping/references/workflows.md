@@ -25,6 +25,9 @@ the tool list, the setting is off: tell the user which one, do not work around i
 
 ## File a receipt (Beleg erfassen)
 
+Not on an Austrian account: voucher tools are refused there, record the receipt in the sevDesk web
+app.
+
 Tiers: `write` (draft); `commit` to finalize or book the payment. Receipt file: `SEVDESK_FILE_DIRS`,
 or an https link to a host in `SEVDESK_FILE_URL_HOSTS`.
 
@@ -187,6 +190,8 @@ prompt itself never calls sevDesk.
 7. Summarize which invoices were reminded, which were left out and why, and when to follow up.
 
 ## VAT pre-check before the Umsatzsteuer-Voranmeldung (UStVA)
+
+On an Austrian account follow [austria.md](austria.md#vat-pre-check-u-30) instead.
 
 Tiers: `read`. The server does not file the UStVA; it is filed from sevDesk (ELSTER) or by the
 Steuerberater. Deadline: the 10th day after the month or quarter, one month later with a

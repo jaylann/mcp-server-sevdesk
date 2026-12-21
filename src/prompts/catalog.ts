@@ -194,6 +194,15 @@ const monthEndClose = definePrompt({
     },
     {
       text: ({ period }) =>
+        "Only on an Austrian account (`country: AT` in the account overview): use " +
+        `\`sevdesk_vat_preview_at\` with ${periodArguments(period)} (U 30 preview) in place of the ` +
+        'German VAT summary, and skip the audits `check: "vat"` and `"reverse_charge"`, which are ' +
+        "refused there. It is due on the 15th of the second month after the period, the ZM at the " +
+        "end of the month after it (FinanzOnline).",
+      tools: ["sevdesk_vat_preview_at"],
+    },
+    {
+      text: ({ period }) =>
         `VAT: \`sevdesk_vat_summary\` with ${periodArguments(period)} (or the quarter, if I file ` +
         "quarterly), with the basis the account files with (accrual or cash). It is an estimate " +
         "to check before the Umsatzsteuer-Voranmeldung, not a filing.",
@@ -275,7 +284,8 @@ const receiptIntake = definePrompt({
     {
       text:
         "`sevdesk_account_info`: the VAT regime (a Kleinunternehmer under §19 UStG deducts no " +
-        "input VAT) and the chart of accounts (SKR03 or SKR04).",
+        "input VAT) and the chart of accounts (SKR03 or SKR04). On an Austrian account (`country: " +
+        "AT`) this server writes no vouchers: tell me to record the receipt in sevDesk and stop.",
       tools: ["sevdesk_account_info"],
     },
     {
@@ -515,6 +525,15 @@ const vatPrecheck = definePrompt({
         "invoices do not count either.",
       tools: ["sevdesk_invoices_list"],
       fallback: "Checking for draft invoices",
+    },
+    {
+      text: ({ period }) =>
+        "Only on an Austrian account (`country: AT` in the account overview): use " +
+        `\`sevdesk_vat_preview_at\` with ${periodArguments(period)} (U 30 preview) in place of the ` +
+        'German VAT summary, and skip the audits `check: "vat"` and `"reverse_charge"`, which are ' +
+        "refused there. It is due on the 15th of the second month after the period, the ZM at the " +
+        "end of the month after it (FinanzOnline).",
+      tools: ["sevdesk_vat_preview_at"],
     },
     {
       text: ({ period }) =>
@@ -949,7 +968,8 @@ const yearEndHandoff = definePrompt({
         '`check: "reverse_charge"` (the § 13b base by tax rule), `check: "duplicates"` ' +
         '(vouchers booked twice, drafts left open) and `check: "recurring_gaps"` (regular ' +
         "suppliers without a bill). The first two read every document of the year (up to " +
-        `${count(MAX_SCAN_DOCUMENTS)}); for more, run them per quarter. Findings are hints, ` +
+        `${count(MAX_SCAN_DOCUMENTS)}); for more, run them per quarter. On an Austrian account ` +
+        "they are refused: skip them. Findings are hints, " +
         "not tax advice: go " +
         "through them with me and note what to ask the Steuerberater.",
       tools: ["sevdesk_records_audit"],

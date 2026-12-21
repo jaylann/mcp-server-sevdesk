@@ -355,8 +355,10 @@ what they leave to you:
   own date range: a period with more is split into shorter ranges, which costs a few more requests.
   Only a single day with more than 1,000 documents of one kind has to be read page by page; the
   result then says that documents of that day may be missing and counts as incomplete.
-- **German accounts only.** Tax rules and UStVA lines follow German law; Austrian accounts are not
-  supported in 1.0.
+- **German law.** Tax rules and UStVA lines follow German law. On an Austrian account the VAT
+  summary and the VAT audits are refused; use
+  [`sevdesk_vat_preview_at`](../tools.md#sevdesk_vat_preview_at) for a preview of the U 30
+  ([FAQ](../faq.md#does-it-support-sevdesk-in-austria)).
 
 Drafts never count, and unbooked bank transactions often mean missing receipts. The
 [`vat_precheck`](../tools.md#vat_precheck) prompt checks both before it runs the summary.
