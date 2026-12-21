@@ -114,6 +114,11 @@ export interface TaxOptions {
    */
   readonly sourceTax?: SourceTax | undefined;
   /**
+   * Update only: the draft is a credit note that reduces an invoice, also when the call does not
+   * need the invoice read (then `sourceTax` is missing).
+   */
+  readonly reducesInvoice?: boolean | undefined;
+  /**
    * Set for a document type this server does not write on an Austrian account (its plural
    * name): the call is refused (blocked) before any rule is resolved.
    */
@@ -526,6 +531,7 @@ export async function resolveUpdateBasics(
         ? { taxType: stored.taxType, taxSetId: stored.taxSet?.id }
         : undefined,
       args.positions !== undefined || args.taxText !== undefined,
+      tax.sourceTax,
     );
     rule = austria.rule;
   } else {
@@ -604,6 +610,7 @@ export async function resolveUpdateBasics(
         ruleGiven: args.taxRuleId !== undefined,
         taxOrPositionsChanged,
         customerChanged: addressChanged,
+        reducesInvoice: tax.reducesInvoice === true,
       })
     : [];
   // A new contact brings its invoice address; otherwise the call's fields change the stored one

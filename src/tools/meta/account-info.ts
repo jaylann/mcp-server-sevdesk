@@ -141,12 +141,12 @@ const REGIME_NOTES: Readonly<Record<RegimeInfo, string>> = {
 function austrianNotes(version: SystemVersion, regime: RegimeInfo): string[] {
   const refused =
     "sevdesk_vat_summary, the vat and reverse_charge audits, sevdesk_tax_rule_suggest, the " +
-    "e-invoice preflight, the receipt guidance, receipt recognition and all voucher writes apply " +
-    "German law and are refused";
+    "e-invoice preflight, the receipt guidance, and creating, changing, importing, recognizing and " +
+    "finalizing vouchers apply German law and are refused";
   if (version !== "1.0") {
     return [
-      "Austrian account (chart of accounts skrAt) on Update 2.0: only reading works. Sales drafts " +
-        "and recurring invoices, the U 30 preview (sevdesk_vat_preview_at) and everything that " +
+      "Austrian account (chart of accounts skrAt) on Update 2.0, which this server has not " +
+        "seen yet. Reading works; creating or changing sales drafts and recurring invoices, the U 30 preview (sevdesk_vat_preview_at) and everything that " +
         `applies German law are refused: ${refused}.`,
     ];
   }

@@ -364,13 +364,17 @@ async function reverseChargeTaxSet(
 export interface StoredTax {
   readonly taxType?: string | undefined;
   readonly taxSetId?: number | undefined;
-  readonly taxText?: string | undefined;
 }
 
 /** The invoice an underachievement credit note reduces. */
 export interface SourceTax extends StoredTax {
   /** Trusted, capitalized: "The source invoice 1001". */
   readonly label: string;
+  /** Reads the invoice's tax text as stored (uncut), for a credit note that takes it over. */
+  readonly readTaxText: (
+    client: SevdeskClient,
+    signal: AbortSignal | undefined,
+  ) => Promise<string | undefined>;
 }
 
 /** What a draft call says about tax, for the Austrian resolvers. */
@@ -434,7 +438,7 @@ function isCustom(stored: StoredTax | undefined): boolean {
   return stored?.taxType?.trim().toLowerCase() === "custom";
 }
 
-/** The 0 % set a stored `custom` setting names, to be kept when rule 21 is written again. */
+/** The 0 % set a stored `custom` draft names, to be kept when rule 21 is written again. */
 function setToKeep(stored: StoredTax | undefined): number | undefined {
   return isCustom(stored) ? stored?.taxSetId : undefined;
 }
@@ -466,47 +470,68 @@ export async function resolveAustrianCreate(
 ): Promise<AustrianCreateTax> {
   checkWritable(call, "Writing");
   const { regime, scope, signal } = call;
-  const fromSource =
-    call.taxRuleId === undefined && source !== undefined
-      ? await sourceTax(client, source, scope, signal)
-      : undefined;
+  const issued = source === undefined ? undefined : await checkedSource(client, call, source);
+  if (source !== undefined && call.taxRuleId === undefined && issued === undefined) {
+    throw noSourceTax(source, scope);
+  }
   const rule =
-    fromSource?.rule ??
-    austrianRule(
-      call.taxRuleId ?? regimeDefaultRuleId(DEFAULT_TAX_RULE_ID, regime),
-      scope.documents,
-    );
-  const issued = source === undefined ? undefined : austrianRuleForTaxType(source.taxType);
-  const switched =
-    source !== undefined &&
-    issued !== undefined &&
-    regime !== undefined &&
-    !issued.regimes.includes(regime);
-  if (switched) throw refusal(otherRegulationText(source.label));
+    call.taxRuleId === undefined && issued !== undefined
+      ? issued.rule
+      : austrianRule(
+          call.taxRuleId ?? regimeDefaultRuleId(DEFAULT_TAX_RULE_ID, regime),
+          scope.documents,
+        );
   checkTaxRuleRegime(rule, regime, scope, austrianRegimeMessage);
-  const rates = resolveTaxRates(rule, positions, call.rateLimit, regime, austrianRateHint);
+  const rates = austrianRates(rule, positions, call.rateLimit, regime);
+  const takesOver = source !== undefined && call.taxRuleId === undefined;
   return {
     rule,
     rates,
-    taxSet:
-      fromSource?.taxSet ??
-      (needsTaxSet(rule)
-        ? await reverseChargeTaxSet(client, setToKeep(source), signal)
-        : undefined),
-    sourceText: fromSource === undefined ? undefined : source?.taxText,
+    taxSet: needsTaxSet(rule)
+      ? (issued?.taxSet ?? (await reverseChargeTaxSet(client, undefined, signal)))
+      : undefined,
+    sourceText: takesOver ? nonBlank(await source.readTaxText(client, signal)) : undefined,
   };
 }
 
-/** The source invoice's own setting; refused when it has none this server maps. */
-async function sourceTax(
+/**
+ * The tax setting of the invoice a credit note reduces, checked against the call: refused when the
+ * account changed its regulation since, or when the call names a rule of another tax type (a
+ * credit note keeps the invoice's tax). `undefined` when the invoice has a setting this server
+ * does not map; then the call has to name the rule.
+ */
+async function checkedSource(
   client: SevdeskClient,
+  call: AustrianCall,
   source: SourceTax,
-  scope: RuleScope,
-  signal: AbortSignal | undefined,
-): Promise<RuleAndSet> {
-  const tax = await storedTax(client, source, signal);
-  if (tax !== undefined) return tax;
-  throw refusal(
+): Promise<RuleAndSet | undefined> {
+  const issued = await storedTax(client, source, call.signal);
+  if (issued === undefined) return undefined;
+  if (call.regime !== undefined && !issued.rule.regimes.includes(call.regime)) {
+    throw refusal(otherRegulationText(source.label));
+  }
+  const named =
+    call.taxRuleId === undefined
+      ? undefined
+      : austrianRule(call.taxRuleId, call.scope.documents).legacyTaxType;
+  if (named !== undefined && named !== issued.rule.legacyTaxType) {
+    throw refusal(
+      `A credit note must keep the tax type of the invoice it reduces: ${source.label} has ` +
+        `${issued.rule.legacyTaxType ?? "none"}, tax rule ${String(call.taxRuleId)} is written as ` +
+        `${named}. Leave taxRuleId out.`,
+    );
+  }
+  return issued;
+}
+
+/** A stored text, or `undefined` when it is blank. */
+function nonBlank(text: string | undefined): string | undefined {
+  return text === undefined || text.trim() === "" ? undefined : text;
+}
+
+/** The refusal for a source invoice without a setting this server maps. */
+function noSourceTax(source: SourceTax, scope: RuleScope): SevdeskError {
+  return refusal(
     `${source.label} has no bookkeeping 1.0 tax type (or 0 % reverse-charge tax set) this ` +
       `server maps on an Austrian account, so the tax rule of these ${scope.documents} cannot be ` +
       "taken from it. Pass taxRuleId (1, 2, 3, 11, 17 or 21) to match the invoice.",
@@ -516,13 +541,15 @@ async function sourceTax(
 /**
  * The tax setting of an update. A stored `custom` setting is looked up (`GET /TaxSet`) only when
  * the call depends on it (`needed`: new positions or a new tax text), so any other change of such
- * a draft works without the list.
+ * a draft works without the list. `source` is the invoice a credit note reduces, when the change
+ * depends on it: a new rule must keep its tax type, as on create.
  */
 export async function resolveAustrianUpdate(
   client: SevdeskClient,
   call: AustrianCall,
   stored: StoredTax | undefined,
   needed: boolean,
+  source?: SourceTax,
 ): Promise<AustrianUpdateTax> {
   checkWritable(call, "Changing");
   const { regime, scope, signal } = call;
@@ -531,6 +558,7 @@ export async function resolveAustrianUpdate(
     return (await storedTax(client, stored, signal)) ?? { rule: undefined };
   }
   const rule = austrianRule(call.taxRuleId, scope.documents);
+  if (source !== undefined) await checkedSource(client, call, source);
   checkTaxRuleRegime(rule, regime, scope, austrianRegimeMessage);
   return {
     rule,
@@ -540,14 +568,23 @@ export async function resolveAustrianUpdate(
   };
 }
 
-/** Checks the rates of an update's positions in Austrian terms (see `resolveTaxRates`). */
+/**
+ * Checks the rates of positions in Austrian terms (see `resolveTaxRates`). With a source invoice
+ * (`limit`) no other rule is suggested: only the invoice's rates work.
+ */
 export function austrianRates(
   rule: TaxRule,
   positions: RateInputs,
   limit: RateLimit | undefined,
   regime: TaxRegime | undefined,
 ): string[] {
-  return resolveTaxRates(rule, positions, limit, regime, austrianRateHint);
+  return resolveTaxRates(
+    rule,
+    positions,
+    limit,
+    regime,
+    limit === undefined ? austrianRateHint : () => "",
+  );
 }
 
 /** Whether `rule` (an Austrian variant) needs the account's reverse-charge tax set. */
@@ -601,6 +638,8 @@ export function austrianUpdateNotes(update: {
   readonly ruleGiven: boolean;
   readonly taxOrPositionsChanged: boolean;
   readonly customerChanged: boolean;
+  /** The document is a credit note that reduces an invoice, whose tax it must keep. */
+  readonly reducesInvoice: boolean;
 }): Phrase[] {
   const { rule, regime } = update;
   const keepsRule =
@@ -609,25 +648,37 @@ export function austrianUpdateNotes(update: {
     regime !== undefined &&
     !rule.regimes.includes(regime);
   return [
-    ...(keepsRule ? [keptRuleNote(rule, regime)] : []),
+    ...(keepsRule ? [keptRuleNote(rule, regime, update.reducesInvoice)] : []),
     ...(update.taxOrPositionsChanged || update.customerChanged ? [DRAFT_NOTE] : []),
     ...(update.customerChanged && !update.ruleGiven ? [CUSTOMER_CHANGED_NOTE] : []),
   ];
 }
 
 /** Warning for a stored tax type the update keeps although the account changed its regulation. */
-function keptRuleNote(rule: TaxRule, regime: TaxRegime): Phrase {
+function keptRuleNote(rule: TaxRule, regime: TaxRegime, reducesInvoice: boolean): Phrase {
   const small = regime === "small_business";
+  const fix = reducesInvoice
+    ? phrase(
+        "It must keep the tax of the invoice it reduces, so do not change the rule here: check it " +
+          "in the sevDesk web app or with your tax adviser.",
+        "Es muss die Steuer der Rechnung behalten, die es mindert. Ändere die Regel deshalb nicht " +
+          "hier, sondern prüfe das in der sevDesk-Weboberfläche oder mit deiner Steuerberatung.",
+      )
+    : small
+      ? phrase(
+          "Pass taxRuleId 11 with 0 % rates, or 21, 2 or 17 for customers abroad, to fix it.",
+          "Gib taxRuleId 11 mit 0 % an, oder 21, 2 oder 17 für Kunden im Ausland.",
+        )
+      : phrase(
+          "Pass taxRuleId 1, 2, 3, 17 or 21 to fix it.",
+          "Gib taxRuleId 1, 2, 3, 17 oder 21 an.",
+        );
   return phrase(
     `The document keeps tax rule ${rule.id} (${rule.nameDe}), which does not fit this Austrian ` +
       `account's regulation (${small ? "Kleinunternehmer, § 6 Abs. 1 Z 27 UStG 1994" : "regular taxation"}). ` +
-      (small
-        ? "Pass taxRuleId 11 with 0 % rates, or 21, 2 or 17 for customers abroad, to fix it."
-        : "Pass taxRuleId 1, 2, 3, 17 or 21 to fix it."),
+      fix.en,
     `Das Dokument behält Steuerregel ${rule.id} (${rule.nameDe}), die nicht zur Regelung dieses ` +
       `österreichischen Kontos passt (${small ? "Kleinunternehmer, § 6 Abs. 1 Z 27 UStG 1994" : "Regelbesteuerung"}). ` +
-      (small
-        ? "Gib taxRuleId 11 mit 0 % an, oder 21, 2 oder 17 für Kunden im Ausland."
-        : "Gib taxRuleId 1, 2, 3, 17 oder 21 an."),
+      fix.de,
   );
 }

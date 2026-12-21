@@ -368,7 +368,7 @@ export async function prepareVoucherImport(
   });
   const parsed = await parseEInvoice(file.bytes, { fileName: file.name });
   // The first request: no other advice helps on an account whose vouchers are not written.
-  await refuseAustrianVouchers(client, options);
+  const account = await refuseAustrianVouchers(client, options);
   const suggestion = await planner(parsed, {
     client,
     cacheOwner: options.cacheOwner,
@@ -378,7 +378,7 @@ export async function prepareVoucherImport(
       args.exchangeRate !== undefined || args.foreignCurrencyDeadline !== undefined,
   });
   assertImportable(suggestion, args);
-  const regime = await voucherRegime(client, options);
+  const regime = await voucherRegime(client, options, account);
   const { rule } = resolveVoucherRule(suggestion.kind, importRuleId(suggestion, args), regime);
   const { spec, extras } = importedVoucher(suggestion, parsed.vatBreakdown, args, rule, regime);
   const attach = file.kind !== "xml" || RECEIPT_UPLOADS.xml;

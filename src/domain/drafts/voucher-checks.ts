@@ -33,6 +33,7 @@ import { sevdeskPath, toSevdeskId } from "../../sevdesk/paths.js";
 import { getBookkeepingSystemVersion } from "../../sevdesk/system-version.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
 import {
+  type AccountSettings,
   loadAccountSettings,
   refuseAustrianAccount,
   type TaxRegime,
@@ -135,31 +136,55 @@ export async function assertUpdate2(
   );
 }
 
+/** The account settings a voucher write has read; `settings` is undefined when unreadable. */
+export interface VoucherAccount {
+  readonly settings: AccountSettings | undefined;
+}
+
+const VOUCHER_FEATURE = "Writing a voucher (Beleg) with tax rules";
+
 /**
- * Refuses an Austrian account for voucher writes (issue #10, D-147). The first request of
- * every voucher write (after the local checks), so that no other refusal sends the user to a tool that is refused as well.
+ * Refuses an Austrian account for voucher writes (issue #10, D-147): the first request of every
+ * one, after the local checks, so that no other refusal sends the user to a tool that is refused
+ * as well. A read that fails (timeout, rate limit) refuses nothing and returns `undefined`: this
+ * check must not stop a German account or hide what else is wrong with the call.
  */
 export async function refuseAustrianVouchers(
   client: SevdeskClient,
   options: { readonly cacheOwner: object; readonly signal?: AbortSignal | undefined },
-): Promise<void> {
-  const settings = await loadAccountSettings(client, options);
-  refuseAustrianAccount(settings, "Writing a voucher (Beleg) with tax rules");
+): Promise<VoucherAccount | undefined> {
+  let settings: AccountSettings | undefined;
+  try {
+    settings = await loadAccountSettings(client, {
+      cacheOwner: options.cacheOwner,
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (error instanceof SevdeskError && error.kind !== "aborted") return undefined;
+    throw error;
+  }
+  refuseAustrianAccount(settings, VOUCHER_FEATURE);
+  return { settings };
 }
 
 /**
- * The account's VAT regulation through the cache; `undefined` when it cannot be read. Refuses an
- * Austrian account: the tax rules and booking accounts below follow German law (issue #10).
+ * The account's VAT regulation, from `known` when {@link refuseAustrianVouchers} read it, else
+ * through the cache; `undefined` when it cannot be read. Refuses an Austrian account: the tax
+ * rules and booking accounts below follow German law (issue #10).
  */
 export async function voucherRegime(
   client: SevdeskClient,
   options: VoucherCallOptions,
+  known?: VoucherAccount,
 ): Promise<TaxRegime | undefined> {
-  const settings = await loadAccountSettings(client, {
-    cacheOwner: options.cacheOwner,
-    signal: options.signal,
-  });
-  refuseAustrianAccount(settings, "Writing a voucher (Beleg) with tax rules");
+  const settings =
+    known === undefined
+      ? await loadAccountSettings(client, {
+          cacheOwner: options.cacheOwner,
+          signal: options.signal,
+        })
+      : known.settings;
+  refuseAustrianAccount(settings, VOUCHER_FEATURE);
   return taxRegimeOf(settings);
 }
 

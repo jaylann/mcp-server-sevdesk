@@ -402,6 +402,22 @@ describe("sevdesk_voucher_update_draft", () => {
     expect(fake.writes()).toEqual([]);
   });
 
+  it("a settings read that fails does not hide what is wrong with the voucher", async () => {
+    const slow = {
+      path: "/SevClient",
+      response: { error: new SevdeskError({ kind: "timeout", message: "sevDesk took too long." }) },
+    };
+    expect(
+      await refusal(
+        prepareWrite(
+          tool,
+          { id: 9999, number: "X" },
+          new FakeSevdeskClient([slow, missingVoucherRoute(9999)]),
+        ),
+      ),
+    ).toContain("Voucher 9999 does not exist");
+  });
+
   it("refuses a voucher whose positions cannot all be read", async () => {
     const many = {
       path: "/VoucherPos",

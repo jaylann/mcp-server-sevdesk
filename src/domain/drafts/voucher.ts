@@ -248,13 +248,13 @@ export async function prepareVoucherCreateSpec(
     false,
   );
   // The first request: no other advice helps on an account whose vouchers are not written.
-  await refuseAustrianVouchers(client, options);
+  const account = await refuseAustrianVouchers(client, options);
   const centre =
     spec.costCentre === undefined
       ? undefined
       : await resolveCostCentre(client, spec.costCentre, signal);
   await assertUpdate2(client, signal, options.cacheOwner);
-  const regime = await voucherRegime(client, options);
+  const regime = await voucherRegime(client, options, account);
   const { rule, warnings: ruleWarnings } = resolveVoucherRule(spec.kind, spec.taxRuleId, regime);
   const positions = resolveVoucherPositions(rule, spec.positions, regime);
   const expected = expectedVoucherTotals(positions, spec.amountMode);
@@ -430,7 +430,7 @@ export async function prepareVoucherUpdate(
   checkSupplierArgs(args.supplierId, args.supplierName, false);
   const file = await readOptionalReceipt(options, args.file, args.fileSha256);
   // The first request: no other advice helps on an account whose vouchers are not written.
-  await refuseAustrianVouchers(client, options);
+  const account = await refuseAustrianVouchers(client, options);
   const stored = await loadStoredVoucher(client, args.id, signal);
   const kind = checkDraft(stored, "changed");
   const centre = await costCentreUpdate(
@@ -450,7 +450,7 @@ export async function prepareVoucherUpdate(
     );
   }
   await assertUpdate2(client, signal, options.cacheOwner);
-  const regime = await voucherRegime(client, options);
+  const regime = await voucherRegime(client, options, account);
 
   const storedMode = storedAmountMode(stored.positions);
   const mode = args.amountMode ?? storedMode;

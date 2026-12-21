@@ -60,7 +60,7 @@ import { type CreditNoteDetails, getCreditNote } from "../credit-notes.js";
 import { checkInvoiceCreditable, findCreditNotesForInvoice } from "../derived-documents.js";
 import { readDocumentDiscounts } from "../document-discounts.js";
 import { BOOKING_CATEGORY_NAMES } from "../filter-keys.js";
-import { getInvoice, type InvoiceDetails } from "../invoices.js";
+import { getInvoice, getInvoiceTaxText, type InvoiceDetails } from "../invoices.js";
 import { compare, toDecimalString } from "../money.js";
 import { taxRuleById } from "../reference-data.js";
 import { berlinDay, type CurrentCreditNote, loadCurrentCreditNote } from "./current.js";
@@ -519,7 +519,7 @@ export async function prepareCreditNoteUpdate(
     structuredStoredAddress(doc),
     current.positions,
     args,
-    taxOptions(category, source),
+    { ...taxOptions(category, source), reducesInvoice: sourceId !== undefined },
     options,
   );
   if (source !== undefined) checkSourceCurrency(source, basics.currency);
@@ -993,7 +993,7 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
       label: `The source invoice ${source.invoice.id}`,
       taxType: source.invoice.tax.taxType,
       taxSetId: source.invoice.tax.taxSetId,
-      taxText: source.invoice.tax.text,
+      readTaxText: (client, signal) => getInvoiceTaxText(client, source.invoice.id, signal),
     },
   };
 }

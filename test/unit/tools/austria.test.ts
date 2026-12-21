@@ -122,7 +122,7 @@ describe("the account notes follow the regulation and the version", () => {
 
   it("offer nothing but reading on Update 2.0", async () => {
     const { notes } = await info(AUSTRIA, version2Route);
-    expect(notes).toContain("on Update 2.0: only reading works");
+    expect(notes).toContain("on Update 2.0, which this server has not seen yet");
     expect(notes).not.toContain("take taxRuleId 1");
   });
 });
@@ -192,6 +192,28 @@ describe("German-law features are refused on an Austrian account", () => {
       fake,
     );
     expect(error.message).toContain("Kontierungshilfe");
+  });
+
+  it("the receipt guidance error stays when the settings cannot be read either", async () => {
+    const failing = (path: string, message: string): FakeRoute => ({
+      path,
+      response: { error: new SevdeskError({ kind: "server", status: 500, message }) },
+    });
+    const timeout: FakeRoute = {
+      path: "/SevClient",
+      response: { error: new SevdeskError({ kind: "timeout", message: "settings timeout" }) },
+    };
+    await expect(
+      referenceLookupTool.handler(
+        referenceLookupTool.input.parse({ kind: "receipt_guidance" }),
+        testContext(
+          new FakeSevdeskClient([
+            failing("/ReceiptGuidance/forAllAccounts", "guidance error"),
+            timeout,
+          ]),
+        ),
+      ),
+    ).rejects.toThrow("guidance error");
   });
 
   it("an invoice draft on Update 2.0 (Austrian 2.0 accounts were not seen; nothing is sent)", async () => {

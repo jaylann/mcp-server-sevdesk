@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AUSTRIAN_DRAFT_WARNING } from "../../../../src/domain/drafts/austria.js";
 import { creditNoteCreateDraftTool } from "../../../../src/tools/credit-notes/draft-create.js";
+import { creditNoteUpdateDraftTool } from "../../../../src/tools/credit-notes/draft-update.js";
 import { invoiceUpdateRecurringTool } from "../../../../src/tools/invoices/recurring-update.js";
 import { orderCreateDraftTool } from "../../../../src/tools/orders/draft-create.js";
 import { orderUpdateDraftTool } from "../../../../src/tools/orders/draft-update.js";
@@ -20,11 +21,13 @@ import {
   AUSTRIA,
   austrian,
   austrianSmall,
+  CREDIT_NOTE_ID,
   plan,
   type Prepared,
   refused,
   rowsOf,
   sourceInvoiceRoutes,
+  storedCreditNoteRoutes,
   storedOrderRoutes,
   TAX_SETS,
   taxSetsRoute,
@@ -32,6 +35,7 @@ import {
 import {
   creditNoteCreateArgs,
   creditNoteCreateRoutes,
+  creditNoteUpdateRoutes,
   orderCreateRoutes,
   orderUpdateRoutes,
   unknownRegimeRoute,
@@ -206,6 +210,80 @@ describe("a regime switch since the document was written", () => {
       austrian(creditNoteCreateRoutes, ...sourceInvoiceRoutes({ taxType: "ss" }, "0")),
     );
     expect(exempt.error.message).toContain("under the other regulation");
+  });
+});
+
+describe("a credit note against its source invoice (review of 2026-12-22)", () => {
+  const custom = { taxType: "custom", taxSet: { id: "7001", objectName: "TaxSet" } };
+  /** The stored draft credit note with a source invoice, both with these 1.0 tax fields. */
+  const stored = (note: Record<string, unknown>, source: Record<string, unknown>, rate: string) => [
+    ...storedCreditNoteRoutes(note, rate),
+    ...sourceInvoiceRoutes(source, rate),
+  ];
+
+  it("writes the invoice's whole tax text, however long", async () => {
+    const long = `Steuerschuldnerschaft des Leistungsempfängers ${"gemäß Richtlinie ".repeat(15)}Ende`;
+    const { prepared } = await plan(
+      creditNoteCreateDraftTool,
+      credit(),
+      austrian(creditNoteCreateRoutes, ...sourceInvoiceRoutes({ ...custom, taxText: long }, "0")),
+    );
+    expect(creditOf(prepared)).toMatchObject({ taxText: long });
+  });
+
+  it("refuses a rule of another tax type than the invoice's, on create and update", async () => {
+    for (const [source, taxRuleId] of [
+      [custom, 1],
+      [{ taxType: "noteu" }, 21],
+      [{ taxType: "eu" }, 17],
+    ] as const) {
+      const create = await refused(
+        creditNoteCreateDraftTool,
+        credit({ taxRuleId }),
+        austrian(creditNoteCreateRoutes, ...sourceInvoiceRoutes(source, "0")),
+      );
+      expect(create.error.message).toContain("must keep the tax type of the invoice");
+      const update = await refused(
+        creditNoteUpdateDraftTool,
+        { id: CREDIT_NOTE_ID, taxRuleId },
+        austrian(creditNoteUpdateRoutes, ...stored(source, source, "0")),
+      );
+      expect(update.error.message).toContain("must keep the tax type of the invoice");
+    }
+  });
+
+  it("does not suggest a rule for a rate the invoice does not have", async () => {
+    const { error } = await refused(
+      creditNoteCreateDraftTool,
+      credit({ positions: [{ ...position, taxRate: 20 }] }),
+      austrian(creditNoteCreateRoutes, ...sourceInvoiceRoutes(custom, "0")),
+    );
+    expect(error.message).not.toContain("use tax rule 1");
+  });
+
+  it("after a regulation change, an update warns without naming a rule and refuses a new one", async () => {
+    for (const [account, tax, rate, rules] of [
+      [austrian, { taxType: "ss" }, "0", [1, 17, 21]],
+      [austrianSmall, { taxType: "default" }, "20", [11, 21]],
+    ] as const) {
+      const routes = account(creditNoteUpdateRoutes, ...stored(tax, tax, rate));
+      const { prepared } = await plan(
+        creditNoteUpdateDraftTool,
+        { id: CREDIT_NOTE_ID, header: "Neue Fassung" },
+        routes,
+      );
+      const warnings = prepared.preview.warnings.join("\n");
+      expect(warnings).toContain("web app or with your tax adviser");
+      expect(warnings).not.toContain("Pass taxRuleId");
+      for (const taxRuleId of rules) {
+        const { error } = await refused(
+          creditNoteUpdateDraftTool,
+          { id: CREDIT_NOTE_ID, taxRuleId },
+          routes,
+        );
+        expect(error.message, String(taxRuleId)).toContain("under the other regulation");
+      }
+    }
   });
 });
 

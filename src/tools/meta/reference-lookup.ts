@@ -457,10 +457,9 @@ async function lookupReceiptGuidance(args: LookupArgs, ctx: ToolContext): Promis
     // sevDesk answers an Austrian account (chart skrAt) 500 "Chart of account SKRAT is unknown!"
     // (recorded 2026-12-01): say why instead of reporting a sevDesk server error.
     if (error instanceof SevdeskError && error.kind === "server") {
-      refuseAustrianAccount(
-        await loadAccountSettings(ctx.client, options),
-        "sevDesk's Kontierungshilfe (receipt guidance)",
-      );
+      // Settings that cannot be read now explain nothing: the guidance error is the one to report.
+      const settings = await loadAccountSettings(ctx.client, options).catch(() => undefined);
+      refuseAustrianAccount(settings, "sevDesk's Kontierungshilfe (receipt guidance)");
     }
     throw error;
   }

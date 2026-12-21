@@ -86,6 +86,28 @@ export function storedOrderRoutes(fields: Row, rate: string): FakeRoute[] {
   ];
 }
 
+/** The stored draft credit note 2202 of invoice 1001 with `fields`, its positions at `rate`. */
+export const CREDIT_NOTE_ID = 2202;
+export function storedCreditNoteRoutes(fields: Row, rate: string): FakeRoute[] {
+  const row = rowsOf("drafts/credit-note-2202-draft.json");
+  const note = { ...(Array.isArray(row) ? row[0] : (row as Row)), taxRule: null, ...fields };
+  return [
+    { path: "/CreditNote/2202", response: { body: { objects: [note] } } },
+    {
+      path: "/CreditNotePos",
+      query: { "creditNote[id]": CREDIT_NOTE_ID },
+      response: {
+        body: {
+          objects: rowsOf("drafts/credit-note-positions-2202.json").map((position) => ({
+            ...position,
+            taxRate: rate,
+          })),
+        },
+      },
+    },
+  ];
+}
+
 /** Invoice 1001 as an Austrian 1.0 source invoice with `fields`, its positions at `rate`. */
 export function sourceInvoiceRoutes(fields: Row, rate: string): FakeRoute[] {
   const invoice = { ...rowsOf("invoices/invoice-1001.json")[0], taxRule: null, ...fields };
