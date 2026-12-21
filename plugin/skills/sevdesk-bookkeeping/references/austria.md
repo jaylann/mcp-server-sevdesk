@@ -104,6 +104,6 @@ via the Unternehmensserviceportal or PEPPOL). The German XRechnung/ZUGFeRD rules
 - BMF guides: [U 1a](https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfd/2023/U1a.pdf) (what each
   Kennzahl holds), [U 13a](https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfd/9999/U13a.pdf) (ZM)
 - Umsatzsteuervoranmeldung (USP): [usp.gv.at](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/entstehen-der-steuerschuld-und-pflichten/umsatzsteuervoranmeldung.html)
-- E-Rechnung an den Bund: [erb.gv.at](https://www.erb.gv.at)
+- E-invoices to the federal government: [erb.gv.at](https://www.erb.gv.at)
 - Tool reference of this server:
   [docs/tools.md](https://github.com/jaylann/mcp-server-sevdesk/blob/main/docs/tools.md)
