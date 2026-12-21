@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 
-import { loadAccountSettings, refuseAustrianAccount } from "../../domain/account-settings.js";
+import { loadAccountSettings } from "../../domain/account-settings.js";
 import { type AccountDatevList, loadAccountsDatev } from "../../domain/accounts-datev.js";
 import { costCentreFilterInputShape } from "../../domain/cost-centres.js";
 import { paymentsInPeriod } from "../../domain/reconciliation/transaction-log.js";
@@ -98,10 +98,15 @@ export const vatSummaryTool = defineTool({
       cacheOwner: ctx.config,
       signal: ctx.signal,
     });
-    refuseAustrianAccount(
-      settings,
-      "The VAT summary (UStVA boxes, ZM; use sevdesk_vat_preview_at for the U 30)",
-    );
+    if (settings?.country === "AT") {
+      throw new SevdeskError({
+        kind: "blocked",
+        message:
+          "This is an Austrian sevDesk account (chart of accounts skrAt). The VAT summary " +
+          "follows the German UStVA, so nothing was read. Use sevdesk_vat_preview_at for a preview " +
+          "of the Austrian U 30 (bookkeeping 1.0 accounts).",
+      });
+    }
     // The account list finds the import VAT account by its number (Kz 62); see `import-vat.ts`.
     const accounts = await loadAccounts(ctx);
     const report = await vatSummary(
@@ -205,15 +210,14 @@ export const vatPreviewAtTool = defineTool({
   title: "Austrian VAT return preview (U 30)",
   description:
     "Austrian accounts only (country AT, bookkeeping 1.0): a preview of the " +
-    "Umsatzsteuervoranmeldung (form U 30, 2026) for a month, quarter or year, not a filing. " +
-    "Kz 000 and the rate lines 022 (20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 037 (19 %) from " +
-    "sales by sevDesk's 1.0 tax type; 0 % reverse charge goes to the ZM only (not to ATU " +
-    "buyers); 017 and ZM goods for intra-community supplies; 016 Kleinunternehmer; 060 Austrian " +
-    "input VAT (none for Kleinunternehmer); 095 only when everything is classified. noteu, " +
-    "foreign VAT and expense reverse charge are listed apart. Accrual by § 19 Abs. 2 (invoice " +
-    "after the supply month: one month later), documents dated up to 62 days around the period; " +
-    `positions are read one by one (up to ${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} ` +
-    "documents). Check before filing via FinanzOnline.",
+    "Umsatzsteuervoranmeldung (form U 30, 2026) for a month or quarter, not a filing. Accrual " +
+    "only: businesses taxed on payment (Istbesteuerung, § 17) get other periods. Kz 000 with 022 " +
+    "(20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 017 (goods to EU businesses), 016 " +
+    "(Kleinunternehmer); 060 input VAT; ZM candidates per UID. Everything sevDesk's 1.0 tax types " +
+    "leave open is listed apart with the reason (noteu, 19 %, suppliers abroad, buyers without an " +
+    "EU UID, reverse charge received), and Kz 095 is given only when nothing is open. Reads " +
+    "documents dated up to 62 days around the period, positions one by one (up to " +
+    `${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} documents). Check before filing via FinanzOnline.`,
   toolset: "reports",
   tier: "read",
   annotations: READ_ANNOTATIONS,
@@ -229,7 +233,7 @@ export const vatPreviewAtTool = defineTool({
     const report = await u30Preview(
       ctx.client,
       // checkU30Account refused unreadable settings, so they are known here.
-      { period, smallBusiness: settings?.smallBusiness },
+      { period, smallBusiness: settings?.smallBusiness, cacheOwner: ctx.config },
       taxReportRunOptions(ctx),
     );
     return { data: report, summary: u30Sentence(report) };

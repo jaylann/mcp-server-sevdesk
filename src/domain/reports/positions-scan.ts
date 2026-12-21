@@ -688,6 +688,8 @@ export interface PositionScan {
 export interface PositionScanOptions extends ReportRunOptions {
   /** Defaults to {@link MAX_SCAN_DOCUMENTS}. */
   readonly maxDocuments?: number | undefined;
+  /** Rates a derived rate is snapped to; defaults to the German ones. */
+  readonly standardRates?: readonly string[] | undefined;
 }
 
 interface RawPosition {
@@ -731,7 +733,7 @@ export async function scanPositions(
         selected.length,
         `Read the positions of ${String(done)} of ${String(selected.length)} documents.`,
       );
-      return toScannedDocument(header, read.positions, read.complete);
+      return toScannedDocument(header, read.positions, read.complete, options.standardRates);
     },
     options.signal,
     () => deadlineReached(options.deadline),
@@ -849,6 +851,7 @@ function toScannedDocument(
   header: DocumentHeader,
   positions: readonly RawPosition[],
   complete: boolean,
+  standardRates: readonly string[] = STANDARD_RATES,
 ): ScannedDocument {
   const eur = header.eur;
   // scanPositions never passes an unconvertible header.
@@ -883,7 +886,9 @@ function toScannedDocument(
   let derivedRate = false;
   if (drafts.length === 0) {
     derivedRate = true;
-    drafts = [{ rate: derivedRateOf(eur), isAsset: false, net: eur.net, tax: eur.tax }];
+    drafts = [
+      { rate: derivedRateOf(eur, standardRates), isAsset: false, net: eur.net, tax: eur.tax },
+    ];
   }
   const netSum = drafts.reduce((sum, group) => add(sum, group.net), decimal(0));
   const taxSum = drafts.reduce((sum, group) => add(sum, group.tax), decimal(0));
@@ -913,11 +918,11 @@ function toScannedDocument(
 
 const STANDARD_RATES = ["19", "7", "0"] as const;
 
-/** The rate of a document without positions: tax ÷ net, snapped to 19/7/0 within 0.1 points. */
-function derivedRateOf(eur: EurTotals): string {
+/** The rate of a document without positions: tax ÷ net, snapped to `rates` within 0.1 points. */
+function derivedRateOf(eur: EurTotals, rates: readonly string[]): string {
   if (isZero(eur.net)) return "0";
   const percent = ratioOf(eur.tax, decimal(100), eur.net, 2);
-  for (const rate of STANDARD_RATES) {
+  for (const rate of rates) {
     const difference = subtract(percent, rate);
     if (compare(difference, "0.1") <= 0 && compare(difference, "-0.1") >= 0) return rate;
   }

@@ -14,10 +14,10 @@ import {
   invoiceDoc,
   invoicePositions,
   type ScenarioDocument,
-  scenarioRoutes,
   voucherDoc,
   voucherPositions,
 } from "./builders.js";
+import { u30Routes } from "./u30-routes.js";
 
 const Q1 = resolvePeriod({ year: 2026, quarter: 1 });
 const TODAY = "2026-11-08";
@@ -57,7 +57,7 @@ const expense = doc(
 describe("u30Preview", () => {
   it("places Austrian 1.0 tax types on the U 30 lines and estimates Kz 095", async () => {
     const client = new FakeSevdeskClient(
-      scenarioRoutes({
+      u30Routes({
         invoices: [domestic, reverseCharge],
         creditNotes: [credit],
         vouchers: [expense],
@@ -105,7 +105,7 @@ describe("u30Preview", () => {
       ),
       invoicePositions(6, [{ rate: "19.5", net: "100", tax: "19.5" }]),
     );
-    const client = new FakeSevdeskClient(scenarioRoutes({ invoices: [domestic, noteu, german] }));
+    const client = new FakeSevdeskClient(u30Routes({ invoices: [domestic, noteu, german] }));
     const report = await u30Preview(client, { period: Q1, today: TODAY });
 
     expect(report.apart.map((entry) => [entry.taxType, entry.rate])).toEqual([
@@ -129,7 +129,7 @@ describe("u30Preview", () => {
       invoiceDoc({ id: 8, date: "2026-02-03", rule: null, net: "30", tax: "0" }, legacy("ss")),
       invoicePositions(8, [{ rate: "0", net: "30", tax: "0" }]),
     );
-    const client = new FakeSevdeskClient(scenarioRoutes({ invoices: [eu, small] }));
+    const client = new FakeSevdeskClient(u30Routes({ invoices: [eu, small] }));
     const report = await u30Preview(client, { period: Q1, today: TODAY });
 
     expect(report.lines.map((line) => [line.kz, line.base?.amount])).toEqual([
@@ -146,7 +146,7 @@ describe("u30Preview", () => {
       voucherPositions(9, [{ rate: "0", net: "100", tax: "0" }]),
     );
     const client = new FakeSevdeskClient(
-      scenarioRoutes({ invoices: [domestic], vouchers: [acquisition] }),
+      u30Routes({ invoices: [domestic], vouchers: [acquisition] }),
     );
     const report = await u30Preview(client, { period: Q1, today: TODAY });
 
@@ -165,7 +165,7 @@ describe("u30Preview", () => {
       ),
       invoicePositions(10, [{ rate: "20", net: "100", tax: "20" }]),
     );
-    const client = new FakeSevdeskClient(scenarioRoutes({ invoices: [late] }));
+    const client = new FakeSevdeskClient(u30Routes({ invoices: [late] }));
     const report = await u30Preview(client, { period: Q1, today: TODAY });
 
     expect(report.coverage.searched.to).toBe("2026-06-01");
@@ -197,7 +197,7 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
       ),
       invoicePositions(21, [{ rate: "20", net: "50", tax: "10" }]),
     );
-    const routes = scenarioRoutes({ invoices: [monthly, late] });
+    const routes = u30Routes({ invoices: [monthly, late] });
     const at = async (period: typeof MARCH) =>
       (await u30Preview(new FakeSevdeskClient(routes), { period, today: TODAY })).estimate?.amount
         .amount;
@@ -216,7 +216,7 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
       ),
       voucherPositions(22, [{ rate: "20", net: "1000", tax: "200" }]),
     );
-    const routes = scenarioRoutes({ vouchers: [supplier] });
+    const routes = u30Routes({ vouchers: [supplier] });
     const march = await u30Preview(new FakeSevdeskClient(routes), { period: MARCH, today: TODAY });
     const april = await u30Preview(new FakeSevdeskClient(routes), { period: APRIL, today: TODAY });
 
@@ -232,7 +232,7 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
       ),
       voucherPositions(23, [{ rate: "19", net: "1000", tax: "190" }]),
     );
-    const report = await u30Preview(new FakeSevdeskClient(scenarioRoutes({ vouchers: [german] })), {
+    const report = await u30Preview(new FakeSevdeskClient(u30Routes({ vouchers: [german] })), {
       period: Q1,
       today: TODAY,
     });
@@ -253,7 +253,7 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
         creditNotePositions(24, [{ rate: "20", net: "1000", tax: "200" }]),
       );
       const report = await u30Preview(
-        new FakeSevdeskClient(scenarioRoutes({ creditNotes: [commission] })),
+        new FakeSevdeskClient(u30Routes({ creditNotes: [commission] })),
         { period: Q1, today: TODAY },
       );
 
@@ -281,11 +281,15 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
       invoicePositions(25, [{ rate: "20", net: "10000", tax: "2000" }]),
     );
     const report = await u30Preview(
-      new FakeSevdeskClient(scenarioRoutes({ invoices: [domestic, advance] })),
+      new FakeSevdeskClient(u30Routes({ invoices: [domestic, advance] })),
       { period: FEBRUARY, today: TODAY },
     );
 
-    expect(report.coverage.advanceInvoices).toEqual({ countedInPeriod: 0, paidBeforeCounted: 1 });
+    expect(report.coverage.advanceInvoices).toEqual({
+      countedInPeriod: 0,
+      paidBeforeCounted: 1,
+      paidAfterCounted: 0,
+    });
     expect(report.estimate).toBeUndefined();
     expect(report.notes.join(" ")).toContain("advance invoice");
   });
@@ -303,7 +307,7 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
       voucherPositions(27, [{ rate: "20", net: "2500", tax: "500" }]),
     );
     const report = await u30Preview(
-      new FakeSevdeskClient(scenarioRoutes({ invoices: [small], vouchers: [purchase] })),
+      new FakeSevdeskClient(u30Routes({ invoices: [small], vouchers: [purchase] })),
       { period: Q1, today: TODAY, smallBusiness: true },
     );
 
@@ -329,7 +333,7 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
       invoicePositions(28, [{ rate: "0", net: "10000", tax: "0" }]),
     );
     const report = await u30Preview(
-      new FakeSevdeskClient(scenarioRoutes({ invoices: [construction] })),
+      new FakeSevdeskClient(u30Routes({ invoices: [construction] })),
       { period: Q1, today: TODAY },
     );
 
@@ -346,6 +350,6 @@ describe("checkU30Account", () => {
     }).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(SevdeskError);
     expect((error as SevdeskError).kind).toBe("blocked");
-    expect((error as SevdeskError).message).toContain("country of this account is not known");
+    expect((error as SevdeskError).message).toContain("its country is not known");
   });
 });

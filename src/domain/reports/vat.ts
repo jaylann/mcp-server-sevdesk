@@ -211,7 +211,7 @@ export interface TaxPoint {
 }
 
 /** Whether a document corrects earlier revenue (§ 17 UStG): SR invoices, revenue credit notes. */
-function isCorrection(header: DocumentHeader): boolean {
+export function isCorrection(header: DocumentHeader): boolean {
   return header.invoiceType === "SR" || (header.kind === "credit_note" && header.sign < 0);
 }
 
@@ -286,7 +286,7 @@ const taxRuleRefSchema = z.object({
   name: z.string().optional().describe("German name (Steuerregel)."),
 });
 
-const documentRefSchema = z.object({
+export const documentRefSchema = z.object({
   objectName: z.enum(["Invoice", "CreditNote", "Voucher"]),
   id: z.number().int(),
   number: z.string().optional(),

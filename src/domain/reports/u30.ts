@@ -3,36 +3,23 @@
  * Austrian chart of accounts (skrAt, issue #10) on bookkeeping system 1.0.
  *
  * A preview, not a filing: the server places what sevDesk's 1.0 tax types tell apart and lists
- * the rest. Kennzahlen and wording follow the form "U 30, Version vom 13.03.2026" (BMF, U 30-PDF-
- * 2026). Accrual (Sollbesteuerung) only (§ 19 Abs. 2 Z 1 lit. a UStG 1994, see `u30TaxPoint`):
- * domestic revenue by the month of supply, one month later at most when the invoice is written
- * after that month; `default` expenses when both the supply and the invoice exist; the rest by
- * supply date (else document date). Advance invoices (type AR) are flagged, not timed.
+ * the rest. Which line a position goes to and which period it counts in is decided in
+ * `u30-lines.ts`; this module reads the documents, adds them up and says what is missing.
+ * Kennzahlen and wording follow the form "U 30, Version vom 13.03.2026" (BMF, U 30-PDF-2026).
  *
- * Mapping of the 1.0 tax types (`src/domain/drafts/austria.ts` writes the same types):
- * - revenue `default` at 20, 10, 13, 4.9 or 19 %: Kz 000 and the rate line (022, 029, 006, 124,
- *   037) with its tax; at 0 % it is listed apart (a taxable sale at 0 % needs checking).
- * - `custom` and `eu` revenue to a buyer with an Austrian UID (ATU…) and credit notes without a
- *   known booking category are listed apart.
- * - revenue `custom` at 0 % (the reverse-charge tax set the account uses for EU business
- *   customers): taken as services with the place of supply in another EU state (§ 3a Abs. 6
- *   UStG), which the U 30 leaves out of Kz 000 and 021 altogether (BMF, U 1a): only the ZM gets
- *   them, as services (S). The assumption is named in the notes. `custom` above 0 % is listed
- *   apart.
- * - revenue `eu`: Kz 000 and Kz 017 (intra-community supply, Art. 6 Abs. 1), ZM goods (L).
- * - revenue `ss`: Kz 000 and Kz 016 (Kleinunternehmer, § 6 Abs. 1 Z 27).
- * - revenue `noteu`: listed apart. It stands for exports of goods (Kz 011) and for services not
- *   taxable in Austria (no U 30 line), which sevDesk does not tell apart.
- * - expense `default` at an Austrian rate (20, 13, 10, 4.9, 0 %): the tax is input VAT
- *   (Vorsteuer, Kz 060), except on a Kleinunternehmer account (not deductible, left out); other
- *   rates (foreign VAT, 19 %) are listed apart. Deductibility otherwise (§ 12 Abs. 2) is not
- *   checked.
- * - expense `eu`, `noteu`, `custom`, `ss`: listed apart (acquisitions, reverse charge received,
- *   imports need the recipient's own tax, which sevDesk 1.0 does not book).
- * Kz 095 (Zahllast / Gutschrift) is estimated only when everything was read and classified: no
- * group listed apart (whatever its recorded tax, e.g. a 0 % acquisition whose recipient tax is
- * missing), no foreign-currency document without EUR values, no VAT on a tax-free line, no
- * advance invoice that affects the period, no paged day.
+ * Accrual (Sollbesteuerung) only: sevDesk's API does not tell the account's setting, and many small
+ * businesses are taxed on payment (§ 17 UStG 1994), so a note always says so.
+ *
+ * Kz 095 (Zahllast / Gutschrift) is estimated only when everything was read and classified: nothing
+ * apart (whatever its recorded tax: a recipient's own VAT is exactly what is not booked), no
+ * foreign-currency document without EUR values, no VAT on a tax-free line, no payment before the
+ * supply, no voucher without a direction, no sign that the account changed its regulation since,
+ * no paged day, and readable contacts. A wrong amount that looks complete is the one thing this
+ * report must not give.
+ *
+ * Who the other party is comes from the contact list (one read, `loadPartyDirectory`), for
+ * expenses and for buyers the invoice does not embed. A supplier without a UID and an address is
+ * taken as Austrian; `coverage.suppliersUnidentified` counts them.
  *
  * Documents are listed by document date, from {@link ACCRUAL_MARGIN_DAYS} days before to as many
  * after the period (the German summary's window); `coverage.searched` gives the bounds, and a
@@ -55,45 +42,67 @@ import {
   money,
   subtract,
 } from "../money.js";
+import { loadPartyDirectory, type PartyFacts } from "./audit/parties.js";
 import {
-  contributedAmounts,
-  contributionsOf,
   type DocumentHeader,
   headerKey,
   listDocumentHeaders,
-  loadContactVatIds,
   pagedRangesNote,
+  type PositionScan,
+  refOf,
   scanPositions,
 } from "./positions-scan.js";
-import { invalidReportRequest, plural, REPORT_SOURCE, type ReportRunOptions } from "./shared.js";
-import { shiftDays } from "./shared.js";
-import { sameRate } from "./ustva-boxes.js";
+import {
+  incompleteSuffix,
+  incompleteTaxReportNotes,
+  invalidReportRequest,
+  plural,
+  REPORT_SOURCE,
+  type ReportRunOptions,
+  shiftDays,
+} from "./shared.js";
+import {
+  AUSTRIAN_RATES,
+  isTaxableSale,
+  supplierPlace,
+  U30_LINE_ORDER,
+  U30_LINES,
+  U30_RATE_LINE_KEYS,
+  type U30Line,
+  type U30LineKey,
+  u30TargetOf,
+  u30TaxPoint,
+  type U30ZmKind,
+} from "./u30-lines.js";
 import {
   ACCRUAL_MARGIN_DAYS,
   ADVANCE_INVOICE_TYPE,
+  documentRefSchema,
   INVOICE_STATUSES_WITH_PAYMENT,
-  lastDayOfNextMonth,
+  isCorrection,
+  lastDayOfMonth,
   type ReportPeriod,
-  taxPoint,
 } from "./vat.js";
 
 /**
- * Refuses an account the preview is not made for: not Austrian (validation), or Austrian on
- * Update 2.0, which was not seen yet (blocked).
+ * Refuses an account the preview is not made for: a country that is not known (blocked), a German
+ * one (validation), or an Austrian one on Update 2.0, which was not seen yet (blocked).
  */
 export async function checkU30Account(
   client: SevdeskClient,
   settings: AccountSettings | undefined,
   options: { readonly cacheOwner: object; readonly signal?: AbortSignal | undefined },
 ): Promise<void> {
-  if (settings === undefined) {
+  if (settings?.country === undefined) {
     throw new SevdeskError({
       kind: "blocked",
       message:
-        "The account settings (GET /SevClient) could not be read, so the country of this " +
-        "account is not known and the U 30 preview did not run. The German UStVA " +
-        "(sevdesk_vat_summary) is no substitute for an Austrian account; try again with a " +
-        "token that may read the settings.",
+        (settings === undefined
+          ? "The account settings (GET /SevClient) could not be read"
+          : "This account's chart of accounts is neither the Austrian one (skrAt) nor SKR03 or SKR04") +
+        ", so its country is not known and the U 30 preview did not run. The German UStVA " +
+        "(sevdesk_vat_summary) is no substitute for an Austrian account" +
+        (settings === undefined ? "; try again with a token that may read the settings." : "."),
     });
   }
   if (settings.country !== "AT") {
@@ -125,150 +134,8 @@ const U30_CAVEAT =
   "filing and not checked by a tax adviser. Check every figure before filing the " +
   "Umsatzsteuervoranmeldung via FinanzOnline.";
 
-/** A U 30 line this preview fills. */
-interface U30Line {
-  readonly kz: string;
-  /** Kennzahl of the tax, for the rate lines. */
-  readonly taxKz?: string;
-  readonly labelDe: string;
-}
-
-const LINES = {
-  "000": {
-    kz: "000",
-    labelDe: "Gesamtbetrag der Bemessungsgrundlage für Lieferungen und sonstige Leistungen",
-  },
-  "017": {
-    kz: "017",
-    labelDe: "Davon steuerfrei: innergemeinschaftliche Lieferungen (Art. 6 Abs. 1)",
-  },
-  "016": { kz: "016", labelDe: "Davon steuerfrei: § 6 Abs. 1 Z 27 (Kleinunternehmer)" },
-  "022": { kz: "022", labelDe: "20 % Normalsteuersatz" },
-  "124": { kz: "124", labelDe: "4,9 % ermäßigter Steuersatz" },
-  "029": { kz: "029", labelDe: "10 % ermäßigter Steuersatz" },
-  "006": { kz: "006", labelDe: "13 % ermäßigter Steuersatz" },
-  "037": { kz: "037", labelDe: "19 % für Jungholz und Mittelberg" },
-  "060": {
-    kz: "060",
-    labelDe: "Gesamtbetrag der Vorsteuern (ohne die gesondert anzuführenden Beträge)",
-  },
-} as const satisfies Readonly<Record<string, U30Line>>;
-
-type U30LineKey = keyof typeof LINES;
-
-/** Order of the lines on the form. */
-const LINE_ORDER: readonly U30LineKey[] = [
-  "000",
-  "017",
-  "016",
-  "022",
-  "124",
-  "029",
-  "006",
-  "037",
-  "060",
-];
-
-const RATE_LINES: readonly (readonly [string, U30LineKey])[] = [
-  ["20", "022"],
-  ["4.9", "124"],
-  ["10", "029"],
-  ["13", "006"],
-  ["19", "037"],
-];
-
-type Target =
-  | {
-      readonly kind: "revenue";
-      /** Lines of the base; none for services supplied in another EU state (ZM only). */
-      readonly lines: readonly U30LineKey[];
-      readonly zm?: "L" | "S";
-    }
-  | { readonly kind: "taxed"; readonly line: U30LineKey }
-  | { readonly kind: "input_tax" }
-  | { readonly kind: "apart"; readonly reason: string };
-
-const NOTEU_REASON =
-  "Tax type noteu: an export of goods (Kz 011) or a service not taxable in Austria (no U 30 " +
-  "line); sevDesk does not tell them apart. Place it by hand.";
-
-/** Rates of Austrian input VAT (§ 10 UStG 1994; 0 % carries none). 19 % is listed apart. */
-const INPUT_TAX_RATES: readonly string[] = ["20", "13", "10", "4.9", "0"];
-
-const ATU_REASON =
-  "Reverse-charge or tax-free sale to a buyer with an Austrian UID (ATU): not a service or " +
-  "supply to another EU state (no ZM). Domestic reverse charge (§ 19 Abs. 1a–1e) belongs in " +
-  "Kz 000 and 021; place it by hand.";
-
-const UNKNOWN_CATEGORY_REASON =
-  "Credit note without a booking category this server knows (for example a commission credit " +
-  "note): it may not reduce revenue. Place it by hand.";
-
-/** Where one position goes (trusted reasons only). */
-function targetOf(
-  header: DocumentHeader,
-  direction: "revenue" | "expense",
-  rate: string,
-  austrianBuyer: boolean,
-): Target {
-  const taxType = header.legacyTaxType;
-  if (taxType === undefined) {
-    return { kind: "apart", reason: "No Update 1.0 tax type (Update 2.0 tax rule)." };
-  }
-  if (header.creditNoteCategoryUnknown === true) {
-    return { kind: "apart", reason: UNKNOWN_CATEGORY_REASON };
-  }
-  if (direction === "expense") {
-    if (taxType === "default") {
-      if (INPUT_TAX_RATES.some((known) => sameRate(rate, known))) return { kind: "input_tax" };
-      return {
-        kind: "apart",
-        reason:
-          `Expense (default) at ${rate} %: not an Austrian rate, so likely foreign VAT (for ` +
-          "example a German invoice), which is no Austrian input VAT (Vorsteuer). 19 % is " +
-          "Austrian only in Jungholz and Mittelberg. Place it by hand.",
-      };
-    }
-    return {
-      kind: "apart",
-      reason:
-        `Expense with tax type ${taxType}: acquisitions, reverse charge received and imports ` +
-        "need the recipient's own tax (Kz 070 ff., 057/066, 061/083), which sevDesk 1.0 does " +
-        "not book. Place it by hand.",
-    };
-  }
-  switch (taxType) {
-    case "default": {
-      const line = RATE_LINES.find(([lineRate]) => sameRate(rate, lineRate))?.[1];
-      if (line !== undefined) return { kind: "taxed", line };
-      return {
-        kind: "apart",
-        reason: `Taxable domestic revenue (default) at ${rate} %: no U 30 rate line. Check it.`,
-      };
-    }
-    case "custom":
-      if (austrianBuyer) return { kind: "apart", reason: ATU_REASON };
-      return sameRate(rate, "0")
-        ? { kind: "revenue", lines: [], zm: "S" }
-        : {
-            kind: "apart",
-            reason: `Custom tax set at ${rate} %: this server cannot place it.`,
-          };
-    case "eu":
-      if (austrianBuyer) return { kind: "apart", reason: ATU_REASON };
-      return { kind: "revenue", lines: ["000", "017"], zm: "L" };
-    case "ss":
-      return { kind: "revenue", lines: ["000", "016"] };
-    case "noteu":
-      return { kind: "apart", reason: NOTEU_REASON };
-    default:
-      return { kind: "apart", reason: "Unknown Update 1.0 tax type: place it by hand." };
-  }
-}
-
 const lineSchema = z.object({
   kz: z.string().describe("Kennzahl (of the base; of the tax for Kz 060)."),
-  taxKz: z.string().optional().describe("Kennzahl of the tax, where the form has its own."),
   labelDe: z.string(),
   base: moneySchema.optional().describe("Bemessungsgrundlage (net, EUR)."),
   tax: moneySchema.optional().describe("Umsatzsteuer or Vorsteuer (EUR)."),
@@ -280,7 +147,7 @@ export const u30PreviewSchema = z.object({
   caveat: z.string(),
   form: z.object({ name: z.string(), year: z.number().int(), version: z.string() }),
   period: z.object({ from: z.string(), to: z.string(), label: z.string() }),
-  basis: z.literal("accrual"),
+  basis: z.literal("accrual").describe("Sollbesteuerung only; see the notes for § 17 (payment)."),
   lines: z.array(lineSchema),
   estimate: z
     .object({
@@ -288,7 +155,7 @@ export const u30PreviewSchema = z.object({
       amount: moneySchema.describe("Positive: Vorauszahlung (Zahllast); negative: Überschuss."),
     })
     .optional()
-    .describe("Only when every document was read and classified (nothing apart)."),
+    .describe("Only when every document was read and classified; the notes say what is missing."),
   zm: z
     .object({
       entries: z.array(
@@ -299,9 +166,8 @@ export const u30PreviewSchema = z.object({
           documents: z.number().int(),
         }),
       ),
-      withoutVatId: z.object({ documents: z.number().int(), amount: moneySchema }).optional(),
     })
-    .describe("Zusammenfassende Meldung (ZM) candidates per buyer UID."),
+    .describe("Zusammenfassende Meldung (ZM) candidates per buyer UID (format checked only)."),
   apart: z
     .array(
       z.object({
@@ -324,11 +190,33 @@ export const u30PreviewSchema = z.object({
       ),
     documentsInPeriod: z.number().int(),
     documentsScanned: z.number().int(),
-    truncated: z.boolean(),
+    truncated: z.boolean().describe("True when not everything could be read for certain."),
+    timeBudgetReached: z.boolean().optional(),
     pagedRead: z
       .boolean()
       .optional()
       .describe("True when some days were read page by page and may miss documents."),
+    positionsIncomplete: z.number().int().describe("Documents whose positions were not all read."),
+    positionsIncompleteDocuments: z.array(documentRefSchema).optional(),
+    excluded: z
+      .object({
+        drafts: z.number().int(),
+        recurringTemplates: z.number().int(),
+        reminders: z.number().int(),
+        unknownDirection: z
+          .number()
+          .int()
+          .describe("Vouchers that are neither income nor expense."),
+      })
+      .describe("Listed documents that do not count, over the searched dates."),
+    unconvertibleCount: z
+      .number()
+      .int()
+      .describe("Foreign-currency documents without EUR values, left out."),
+    suppliersUnidentified: z
+      .number()
+      .int()
+      .describe("Expense documents whose supplier has no UID or address; taken as Austrian."),
     advanceInvoices: z
       .object({
         countedInPeriod: z
@@ -339,18 +227,23 @@ export const u30PreviewSchema = z.object({
           .number()
           .int()
           .describe("Paid by the end of this period but counted later: their VAT is missing."),
+        paidAfterCounted: z
+          .number()
+          .int()
+          .describe("Advance invoices paid in this period but counted earlier."),
       })
       .optional()
       .describe(
-        "Advance invoices (Anzahlungsrechnungen, type AR): VAT on an advance is due when the " +
-          "payment is received (§ 19 Abs. 2 Z 1 lit. a UStG 1994); check them by hand.",
+        "Taxable invoices with money received before the supply, and advance invoices " +
+          "(Anzahlungsrechnungen, type AR): the VAT is due when the payment is received (§ 19 " +
+          "Abs. 2 Z 1 lit. a UStG 1994); check them by hand.",
       ),
   }),
   inputTaxNotDeductible: moneySchema
     .optional()
     .describe(
-      "Kleinunternehmer account: the VAT on expense vouchers, which is not deductible (§ 12 " +
-        "Abs. 1 needs taxable supplies) and is not in Kz 060 or 095.",
+      "Kleinunternehmer account: the VAT on expense documents, which is not deductible (§ 12 " +
+        "Abs. 3 UStG 1994) and is not in Kz 060 or 095.",
     ),
   notes: z.array(z.string()),
 });
@@ -367,14 +260,25 @@ function emptyAccumulator(): Accumulator {
   return { base: decimal(0), tax: decimal(0), documents: new Set() };
 }
 
+function addTo(entry: Accumulator, key: string, base: Decimal, tax: Decimal): void {
+  entry.base = add(entry.base, base);
+  entry.tax = add(entry.tax, tax);
+  entry.documents.add(key);
+}
+
 function eur(value: Decimal): Money {
   return money(value, "EUR");
 }
 
+/** Incomplete documents listed by reference (the count is complete). */
+const MAX_LISTED_REFS = 20;
+
 export interface U30Params {
   readonly period: ReportPeriod;
-  /** Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994): no input VAT deduction. */
+  /** Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994), as the account is set today. */
   readonly smallBusiness?: boolean | undefined;
+  /** Object the country table cache belongs to (tools pass `ctx.config`). */
+  readonly cacheOwner?: object | undefined;
   readonly maxDocuments?: number | undefined;
   readonly maxRows?: number | undefined;
   readonly today?: string | undefined;
@@ -401,170 +305,40 @@ export async function u30Preview(
     const point = u30TaxPoint(header);
     return point !== undefined && point >= period.from && point <= period.to;
   });
-  const advances = advanceInvoicesOf(listed.headers, new Set(inPeriod), period);
-  const austrianBuyers = await austrianBuyerKeys(client, inPeriod, options.signal);
+  const parties = await loadParties(client, inPeriod, params.cacheOwner ?? client, options);
   const scan = await scanPositions(client, inPeriod, {
     maxDocuments: params.maxDocuments,
+    standardRates: AUSTRIAN_RATES,
     signal: options.signal,
     onProgress: options.onProgress,
     deadline: options.deadline,
   });
+  const sums = addUp(scan, parties, params.smallBusiness === true);
 
-  const lines = new Map<U30LineKey, Accumulator>();
-  const line = (key: U30LineKey): Accumulator => {
-    const entry = lines.get(key) ?? emptyAccumulator();
-    lines.set(key, entry);
-    return entry;
-  };
-  const apart = new Map<
-    string,
-    Accumulator & {
-      taxType: string;
-      direction: "revenue" | "expense";
-      rate: string;
-      reason: string;
-    }
-  >();
-  const zmItems: { header: DocumentHeader; kind: "L" | "S"; net: Decimal }[] = [];
-  let taxOnTaxFree = 0;
-  let notDeductible = decimal(0);
-
-  for (const { document, share } of contributionsOf(scan.documents, new Map())) {
-    const { header } = document;
-    const key = headerKey(header);
-    const direction = header.direction ?? "revenue";
-    for (const group of document.groups) {
-      const { net, tax } = contributedAmounts(group, share);
-      const target = targetOf(header, direction, group.rate, austrianBuyers.has(key));
-      switch (target.kind) {
-        case "taxed": {
-          for (const lineKey of ["000", target.line] as const) {
-            const entry = line(lineKey);
-            entry.base = add(entry.base, net);
-            entry.documents.add(key);
-          }
-          const rateLine = line(target.line);
-          rateLine.tax = add(rateLine.tax, tax);
-          break;
-        }
-        case "revenue": {
-          for (const lineKey of target.lines) {
-            const entry = line(lineKey);
-            entry.base = add(entry.base, net);
-            entry.documents.add(key);
-          }
-          if (!isZero(tax)) taxOnTaxFree += 1;
-          if (target.zm !== undefined) zmItems.push({ header, kind: target.zm, net });
-          break;
-        }
-        case "input_tax": {
-          if (params.smallBusiness === true) {
-            notDeductible = add(notDeductible, tax);
-            break;
-          }
-          const entry = line("060");
-          entry.tax = add(entry.tax, tax);
-          entry.documents.add(key);
-          break;
-        }
-        case "apart": {
-          const taxType = header.legacyTaxType ?? "none";
-          const apartKey = `${taxType}|${direction}|${group.rate}`;
-          const entry = apart.get(apartKey) ?? {
-            ...emptyAccumulator(),
-            taxType,
-            direction,
-            rate: group.rate,
-            reason: target.reason,
-          };
-          entry.base = add(entry.base, net);
-          entry.tax = add(entry.tax, tax);
-          entry.documents.add(key);
-          apart.set(apartKey, entry);
-          break;
-        }
-      }
-    }
-  }
-
-  const notes: string[] = [];
-  const truncated = listed.truncated || scan.notRead > 0 || scan.timedOut;
-  const incomplete = scan.documents.some((doc) => !doc.positionsComplete);
-  if (scan.unconvertible.length > 0) {
-    notes.push(
-      `${plural(scan.unconvertible.length, "foreign-currency document")} without EUR values ` +
-        "left out.",
-    );
-  }
-  if (taxOnTaxFree > 0) {
-    notes.push(
-      `${plural(taxOnTaxFree, "position")} on a tax-free line carry VAT: check the documents.`,
-    );
-  }
-  if (zmItems.some((item) => item.kind === "S")) {
-    notes.push(
-      "Revenue with the 0 % custom tax set is taken as services to EU business customers with " +
-        "the place of supply in another EU state (§ 3a Abs. 6 UStG): not in Kz 000 or 021, " +
-        "only in the ZM (services). Check each one: other reverse-charge cases (for example " +
-        "§ 19 Abs. 1a–1e, Kz 000 and 021) belong elsewhere.",
-    );
-  }
-  if (params.smallBusiness === true && !isZero(notDeductible)) {
-    notes.push(
-      `Kleinunternehmer account: the VAT on expense vouchers (${format(notDeductible, 2)} EUR) is ` +
-        "not deductible (§ 6 Abs. 1 Z 27 with § 12 Abs. 3 UStG 1994) and is left out of Kz 060 " +
-        "and 095 (inputTaxNotDeductible).",
-    );
-  }
-  if (advances !== undefined) notes.push(advanceInvoiceNote(advances));
+  const advances = advanceInvoicesOf(listed.headers, new Set(inPeriod), period);
+  const incomplete = scan.documents.filter((document) => !document.positionsComplete);
+  const capped = listed.truncated || (scan.notRead > 0 && !scan.timedOut);
   const pagedNote = pagedRangesNote(listed);
-  if (pagedNote !== undefined) notes.push(pagedNote);
-  notes.push(
-    `Documents dated ${searched.from} to ${searched.to} were read (${String(ACCRUAL_MARGIN_DAYS)} ` +
-      "days around the period); an invoice dated later or earlier whose supply falls into the " +
-      "period is missed. Check for invoices written long after the supply.",
-  );
-  notes.push(
-    "Not covered: Eigenverbrauch (Kz 001), intra-community acquisitions (Kz 070 ff.), tax owed as " +
-      "recipient (Kz 057, 048, 044, 032), import VAT (Kz 061, 083), corrections (Kz 062, 063, " +
-      "067, 090) and OSS. Input VAT (Kz 060) is the VAT on expense vouchers; its deductibility " +
-      "is not checked.",
-  );
-  const unread = truncated || incomplete || pagedNote !== undefined;
-  const unclassified =
-    apart.size > 0 || scan.unconvertible.length > 0 || taxOnTaxFree > 0 || advances !== undefined;
-  const complete = !unread && !unclassified;
-  if (!complete) {
-    notes.push(
-      "Kz 095 is not estimated: " +
-        (unread
-          ? "not every document was read for certain."
-          : "not every amount is classified (see apart, foreign-currency documents, VAT on " +
-            "tax-free lines and advance invoices); the missing tax, such as a recipient's own " +
-            "VAT, is not known."),
-    );
-  }
-
-  const output = LINE_ORDER.flatMap((key) => {
-    const entry = lines.get(key);
-    if (entry === undefined) return [];
-    const definition: U30Line = LINES[key];
-    const isRate = RATE_LINES.some(([, rateKey]) => rateKey === key);
-    return [
-      {
-        kz: definition.kz,
-        labelDe: definition.labelDe,
-        ...(key === "060" ? {} : { base: eur(entry.base) }),
-        ...(isRate || key === "060" ? { tax: eur(entry.tax) } : {}),
-        documents: entry.documents.size,
-      },
-    ];
-  });
-  const outputTax = RATE_LINES.reduce(
-    (sum, [, key]) => add(sum, lines.get(key)?.tax ?? decimal(0)),
+  const truncated =
+    capped ||
+    scan.timedOut ||
+    incomplete.length > 0 ||
+    pagedNote !== undefined ||
+    !parties.readable;
+  const contradiction = regulationContradiction(sums, params.smallBusiness === true);
+  const complete =
+    !truncated &&
+    sums.apart.size === 0 &&
+    sums.taxOnTaxFree === 0 &&
+    scan.unconvertible.length === 0 &&
+    listed.excluded.unknown_direction === 0 &&
+    advances === undefined &&
+    contradiction === undefined;
+  const outputTax = U30_RATE_LINE_KEYS.reduce(
+    (sum, key) => add(sum, sums.lines.get(key)?.tax ?? decimal(0)),
     decimal(0),
   );
-  const payable = subtract(outputTax, lines.get("060")?.tax ?? decimal(0));
+  const payable = subtract(outputTax, sums.lines.get("060")?.tax ?? decimal(0));
 
   return {
     source: REPORT_SOURCE,
@@ -572,233 +346,501 @@ export async function u30Preview(
     form: { ...U30_FORM },
     period: { from: period.from, to: period.to, label: period.label },
     basis: "accrual",
-    lines: output,
+    lines: lineOutput(sums.lines),
     ...(complete ? { estimate: { kz: "095" as const, amount: eur(payable) } } : {}),
-    zm: await buildZm(client, zmItems, options.signal),
-    apart: [...apart.values()].map((entry) => ({
-      taxType: entry.taxType,
-      direction: entry.direction,
-      rate: entry.rate,
+    zm: { entries: zmOutput(sums.zm) },
+    apart: [...sums.apart.values()].map(({ taxType, direction, rate, reason, ...entry }) => ({
+      taxType,
+      direction,
+      rate,
       net: eur(entry.base),
       tax: eur(entry.tax),
       documents: entry.documents.size,
-      reason: entry.reason,
+      reason,
     })),
     coverage: {
       searched,
       documentsInPeriod: inPeriod.length,
       documentsScanned: scan.documents.length,
-      truncated: truncated || incomplete,
+      truncated,
+      ...(scan.timedOut ? { timeBudgetReached: true } : {}),
       ...(pagedNote === undefined ? {} : { pagedRead: true }),
-      ...(advances === undefined
+      positionsIncomplete: incomplete.length,
+      ...(incomplete.length === 0
         ? {}
         : {
-            advanceInvoices: {
-              countedInPeriod: advances.counted,
-              paidBeforeCounted: advances.paidBeforeCounted,
-            },
+            positionsIncompleteDocuments: incomplete
+              .slice(0, MAX_LISTED_REFS)
+              .map((document) => refOf(document.header)),
           }),
+      excluded: {
+        drafts: listed.excluded.draft,
+        recurringTemplates: listed.excluded.recurring_template,
+        reminders: listed.excluded.reminder,
+        unknownDirection: listed.excluded.unknown_direction,
+      },
+      unconvertibleCount: scan.unconvertible.length,
+      suppliersUnidentified: sums.unidentified.size,
+      ...(advances === undefined ? {} : { advanceInvoices: advances }),
     },
-    ...(params.smallBusiness === true && !isZero(notDeductible)
-      ? { inputTaxNotDeductible: eur(notDeductible) }
-      : {}),
-    notes,
+    ...(isZero(sums.notDeductible) ? {} : { inputTaxNotDeductible: eur(sums.notDeductible) }),
+    notes: [
+      BASIS_NOTE,
+      ...formNotes(period),
+      ...(params.smallBusiness === true ? smallBusinessNotes(sums.notDeductible) : []),
+      ...(capped ? [CAP_NOTE] : []),
+      ...incompleteTaxReportNotes({
+        timedOut: scan.timedOut,
+        documentsScanned: scan.documents.length,
+        documentsToScan: inPeriod.length,
+        positionsIncomplete: incomplete.length,
+      }),
+      ...(pagedNote === undefined ? [] : [pagedNote]),
+      ...(parties.readable ? [] : [CONTACTS_NOTE]),
+      ...documentNotes(sums, scan, listed.excluded.unknown_direction),
+      ...(contradiction === undefined ? [] : [contradiction]),
+      ...(advances === undefined ? [] : [advanceInvoiceNote(advances)]),
+      ...windowNotes(listed.headers, period, searched),
+      NOT_COVERED_NOTE,
+      ...(complete
+        ? []
+        : [
+            "Kz 095 is not estimated: " +
+              (truncated
+                ? "not every document was read for certain."
+                : "not every amount is classified (see apart and the notes); the missing tax, such " +
+                  "as a recipient's own VAT, is not known."),
+          ]),
+    ],
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Adding up
+// ---------------------------------------------------------------------------------------------
+
+interface ApartGroup extends Accumulator {
+  readonly taxType: string;
+  readonly direction: "revenue" | "expense";
+  readonly rate: string;
+  readonly reason: string;
+}
+
+interface ZmGroup extends Accumulator {
+  readonly vatId: string;
+  readonly kind: U30ZmKind;
+}
+
+interface Sums {
+  readonly lines: Map<U30LineKey, Accumulator>;
+  /** Per tax type, direction, rate and reason: amounts of different kinds never cancel out. */
+  readonly apart: Map<string, ApartGroup>;
+  readonly zm: Map<string, ZmGroup>;
+  /** Positions on a tax-free line that carry VAT. */
+  taxOnTaxFree: number;
+  notDeductible: Decimal;
+  /** Expense documents whose supplier was taken as Austrian without evidence. */
+  readonly unidentified: Set<string>;
+  /** Credit notes and cancellations on a revenue line. */
+  readonly corrections: Set<string>;
+}
+
+/** The entry of `key`, created on first use. */
+function entryOf<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  let entry = map.get(key);
+  if (entry === undefined) {
+    entry = create();
+    map.set(key, entry);
+  }
+  return entry;
+}
+
+function addUp(scan: PositionScan, parties: Parties, smallBusiness: boolean): Sums {
+  const sums: Sums = {
+    lines: new Map(),
+    apart: new Map(),
+    zm: new Map(),
+    taxOnTaxFree: 0,
+    notDeductible: decimal(0),
+    unidentified: new Set(),
+    corrections: new Set(),
+  };
+  const line = (key: U30LineKey) => entryOf(sums.lines, key, emptyAccumulator);
+  for (const { header, groups } of scan.documents) {
+    const document = headerKey(header);
+    const party = parties.of(header);
+    const direction = header.direction === "expense" ? "expense" : "revenue";
+    for (const { rate, net, tax } of groups) {
+      const target = u30TargetOf({ header, rate, tax, party, smallBusiness });
+      switch (target.kind) {
+        case "taxed":
+          addTo(line("000"), document, net, decimal(0));
+          addTo(line(target.line), document, net, tax);
+          break;
+        case "revenue": {
+          for (const key of target.lines) addTo(line(key), document, net, decimal(0));
+          if (!isZero(tax)) sums.taxOnTaxFree += 1;
+          const { zm: kind } = target;
+          const { vatId } = party;
+          if (kind !== undefined && vatId !== undefined) {
+            const entry = entryOf(sums.zm, `${vatId}|${kind}`, () => ({
+              ...emptyAccumulator(),
+              vatId,
+              kind,
+            }));
+            addTo(entry, document, net, decimal(0));
+          }
+          break;
+        }
+        case "input_tax":
+          if (supplierPlace(party) === "unknown") sums.unidentified.add(document);
+          if (smallBusiness) sums.notDeductible = add(sums.notDeductible, tax);
+          else addTo(line("060"), document, decimal(0), tax);
+          break;
+        case "no_line":
+          break;
+        case "apart": {
+          const taxType = header.legacyTaxType ?? "none";
+          const { reason } = target;
+          const entry = entryOf(sums.apart, [taxType, direction, rate, reason].join("|"), () => ({
+            ...emptyAccumulator(),
+            taxType,
+            direction,
+            rate,
+            reason,
+          }));
+          addTo(entry, document, net, tax);
+          break;
+        }
+      }
+      if (direction === "revenue" && target.kind !== "apart" && isCorrection(header)) {
+        sums.corrections.add(document);
+      }
+    }
+  }
+  return sums;
+}
+
+function lineOutput(lines: Sums["lines"]): U30Preview["lines"] {
+  return U30_LINE_ORDER.flatMap((key) => {
+    const entry = lines.get(key);
+    if (entry === undefined) return [];
+    const definition: U30Line = U30_LINES[key];
+    return [
+      {
+        ...definition,
+        ...(key === "060" ? {} : { base: eur(entry.base) }),
+        ...(U30_RATE_LINE_KEYS.includes(key) || key === "060" ? { tax: eur(entry.tax) } : {}),
+        documents: entry.documents.size,
+      },
+    ];
+  });
+}
+
+function zmOutput(zm: Sums["zm"]): U30Preview["zm"]["entries"] {
+  return [...zm.values()]
+    .sort((a, b) => a.vatId.localeCompare(b.vatId) || a.kind.localeCompare(b.kind))
+    .map((entry) => ({
+      vatId: entry.vatId,
+      kind: entry.kind,
+      amount: eur(entry.base),
+      documents: entry.documents.size,
+    }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The other party
+// ---------------------------------------------------------------------------------------------
+
+interface Parties {
+  /** What is known about the document's customer or supplier. */
+  readonly of: (header: DocumentHeader) => Pick<PartyFacts, "vatId" | "countries">;
+  /** False when the contact lists were needed and could not be read (completely). */
+  readonly readable: boolean;
+}
+
 /**
- * The tax point of `header` in the U 30 (Sollbesteuerung, § 19 Abs. 2 Z 1 lit. a UStG 1994):
- * - domestic revenue invoices (`default`): the end of the month of supply, moved by one month
- *   at most when the invoice is written after that month (a January supply invoiced in April
- *   counts in February);
- * - `default` expenses: input VAT needs the invoice as well as the supply (§ 12 Abs. 1 Z 1),
- *   so the later of the two;
- * - everything else: the supply date (else the document date), as before.
- * Credit notes and cancellations keep their document date (`taxPoint`).
+ * The customers and suppliers of `headers`: the UID the document row embeds, else the contact
+ * list. The lists are read only when a document needs them (an expense, or a sale whose buyer is
+ * not embedded and decides the ZM). A list this token may not read leaves the parties unknown.
  */
-function u30TaxPoint(header: DocumentHeader): string | undefined {
-  if (header.legacyTaxType === "default" && header.direction === "expense") {
-    return taxPoint(header, "supply_and_invoice").date;
+async function loadParties(
+  client: SevdeskClient,
+  headers: readonly DocumentHeader[],
+  cacheOwner: object,
+  options: ReportRunOptions,
+): Promise<Parties> {
+  const needed = headers.filter((header) =>
+    header.direction === "expense"
+      ? header.legacyTaxType === "default"
+      : header.contactVatId === undefined &&
+        (header.legacyTaxType === "custom" || header.legacyTaxType === "eu"),
+  );
+  let known: ReadonlyMap<number, PartyFacts> = new Map();
+  let readable = true;
+  if (needed.length > 0) {
+    try {
+      const directory = await loadPartyDirectory(client, { ...options, cacheOwner });
+      known = directory.parties;
+      // A list read in more than one page may miss a contact (D-146): it matters only when one of
+      // the needed ones is missing.
+      const missing = needed.some(
+        ({ contact }) => contact?.id !== undefined && !known.has(contact.id),
+      );
+      readable = !directory.countriesUnread && !(directory.coverage.contactsTruncated && missing);
+    } catch (error) {
+      if (!(error instanceof SevdeskError) || !isRefusal(error)) throw error;
+      readable = false;
+    }
   }
-  const point = taxPoint(header, "supply");
-  if (
-    header.kind !== "invoice" ||
-    header.legacyTaxType !== "default" ||
-    point.by !== "delivery" ||
-    point.date === undefined ||
-    header.date === undefined ||
-    header.date <= point.date
-  ) {
-    return point.date;
-  }
-  const latest = lastDayOfNextMonth(point.date);
-  return header.date < latest ? header.date : latest;
+  return {
+    readable,
+    of: (header) => {
+      const facts = header.contact?.id === undefined ? undefined : known.get(header.contact.id);
+      const vatId =
+        header.contactVatId === undefined ? facts?.vatId : (header.contactVatId ?? undefined);
+      return { vatId, countries: facts?.countries ?? [] };
+    },
+  };
 }
 
-/** Advance invoices (type AR) whose timing the preview cannot compute. */
-interface AdvanceInvoices {
-  readonly counted: number;
-  readonly paidBeforeCounted: number;
+/** sevDesk refuses or breaks this one read; anything else would break the report as a whole. */
+function isRefusal(error: SevdeskError): boolean {
+  return (
+    error.kind === "not_found" ||
+    error.kind === "server" ||
+    (error.kind === "auth" && error.status === 403)
+  );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Payments before the supply
+// ---------------------------------------------------------------------------------------------
+
+type AdvanceInvoices = NonNullable<U30Preview["coverage"]["advanceInvoices"]>;
 
 /**
- * The advance invoices that matter for `period`, or `undefined` when none do (as in the German
- * summary): those in this period's lines (if paid earlier, the VAT was due then), and those with
- * a later tax point that were paid, partly or fully, by the end of the period (their VAT is due
- * on receipt and missing here). One paid before the period belongs to an earlier preview.
+ * The taxable invoices whose VAT may be due in another period because money came in before the
+ * supply (§ 19 Abs. 2 Z 1 lit. a UStG 1994), or `undefined` when there are none. The preview does
+ * not compute them; it counts such an invoice at its supply date. For any type of invoice the
+ * payment date tells; an advance invoice (type AR) is named in every period it counts or is paid
+ * in, because its delivery date is often just the invoice date.
  */
 function advanceInvoicesOf(
   headers: readonly DocumentHeader[],
   inPeriod: ReadonlySet<DocumentHeader>,
   period: ReportPeriod,
 ): AdvanceInvoices | undefined {
-  let counted = 0;
+  let countedInPeriod = 0;
   let paidBeforeCounted = 0;
+  let paidAfterCounted = 0;
   for (const header of headers) {
-    if (header.kind !== "invoice" || header.invoiceType !== ADVANCE_INVOICE_TYPE) continue;
+    if (header.kind !== "invoice" || !isTaxableSale(header)) continue;
+    const advance = header.invoiceType === ADVANCE_INVOICE_TYPE;
+    const paid = INVOICE_STATUSES_WITH_PAYMENT.has(header.statusCode);
     if (inPeriod.has(header)) {
-      counted += 1;
+      if (advance || (paid && header.payDate !== undefined && header.payDate < period.from)) {
+        countedInPeriod += 1;
+      }
       continue;
     }
     const point = u30TaxPoint(header);
-    if (point === undefined || point <= period.to) continue;
-    if (!INVOICE_STATUSES_WITH_PAYMENT.has(header.statusCode)) continue;
-    if (header.payDate !== undefined) {
-      if (header.payDate < period.from || header.payDate > period.to) continue;
-    } else if (header.date !== undefined && header.date > period.to) {
-      continue;
+    if (point === undefined || !paid) continue;
+    // Without a payment date the invoice date is the earliest day money can have come in.
+    const paidOn = header.payDate ?? header.date;
+    if (point > period.to) {
+      const known = header.payDate !== undefined;
+      if (paidOn === undefined || paidOn > period.to || (known && paidOn < period.from)) continue;
+      paidBeforeCounted += 1;
+    } else if (advance && paidOn !== undefined && paidOn >= period.from && paidOn <= period.to) {
+      paidAfterCounted += 1;
     }
-    paidBeforeCounted += 1;
   }
-  return counted + paidBeforeCounted === 0 ? undefined : { counted, paidBeforeCounted };
+  return countedInPeriod + paidBeforeCounted + paidAfterCounted === 0
+    ? undefined
+    : { countedInPeriod, paidBeforeCounted, paidAfterCounted };
 }
 
 function advanceInvoiceNote(advances: AdvanceInvoices): string {
-  const parts: string[] = [];
-  if (advances.counted > 0) {
-    parts.push(
-      `${String(advances.counted)} in this period's lines at the supply date (if paid in an ` +
+  const { countedInPeriod, paidBeforeCounted, paidAfterCounted } = advances;
+  const parts = [
+    countedInPeriod === 0
+      ? undefined
+      : `${String(countedInPeriod)} in this period's lines at the supply date (if paid in an ` +
         "earlier period, the VAT was due there)",
-    );
-  }
-  if (advances.paidBeforeCounted > 0) {
-    parts.push(
-      `${String(advances.paidBeforeCounted)} paid by the end of this period but counted in a ` +
-        "later one (their VAT is missing here)",
-    );
-  }
+    paidBeforeCounted === 0
+      ? undefined
+      : `${String(paidBeforeCounted)} paid by the end of this period but counted in a later one ` +
+        "(their VAT is missing here)",
+    paidAfterCounted === 0
+      ? undefined
+      : `${String(paidAfterCounted)} paid in this period but counted in an earlier one`,
+  ].filter((part) => part !== undefined);
   return (
-    `${plural(advances.counted + advances.paidBeforeCounted, "advance invoice")} (type AR): VAT ` +
-    "on an advance is due when the payment is received (§ 19 Abs. 2 Z 1 lit. a UStG 1994), " +
-    `which this preview does not compute: ${parts.join("; ")}. Check them by hand ` +
-    "(coverage.advanceInvoices)."
+    `${plural(countedInPeriod + paidBeforeCounted + paidAfterCounted, "taxable invoice")} with a ` +
+    "payment before the supply, or of type AR (advance invoice): that VAT is due when the payment " +
+    "is received (§ 19 Abs. 2 Z 1 lit. a UStG 1994), which this preview does not compute: " +
+    `${parts.join("; ")}. Check them by hand (coverage.advanceInvoices).`
   );
 }
 
-/** Keys of the `custom` and `eu` sales whose buyer has an Austrian UID (ATU…). */
-async function austrianBuyerKeys(
-  client: SevdeskClient,
-  headers: readonly DocumentHeader[],
-  signal: AbortSignal | undefined,
-): Promise<ReadonlySet<string>> {
-  const candidates = headers.filter(
-    (header) =>
-      header.direction !== "expense" &&
-      (header.legacyTaxType === "custom" || header.legacyTaxType === "eu"),
-  );
-  const vatIds = await resolveVatIds(client, candidates, signal);
-  return new Set(
-    candidates
-      .filter((header) => /^ATU/i.test(vatIds.get(headerKey(header))?.trim() ?? ""))
-      .map((header) => headerKey(header)),
-  );
-}
+// ---------------------------------------------------------------------------------------------
+// Notes (trusted texts)
+// ---------------------------------------------------------------------------------------------
 
-/** The buyer's UID per document key (embedded, else read from the contact). */
-async function resolveVatIds(
-  client: SevdeskClient,
-  headers: readonly DocumentHeader[],
-  signal: AbortSignal | undefined,
-): Promise<ReadonlyMap<string, string | undefined>> {
-  const lookups = headers
-    .filter((header) => header.contactVatId === undefined && header.contact?.id !== undefined)
-    .map((header) => header.contact?.id as number);
-  const byContact =
-    lookups.length === 0
-      ? new Map<number, string | undefined>()
-      : await loadContactVatIds(client, lookups, signal);
-  return new Map(
-    headers.map((header) => {
-      const embedded = header.contactVatId;
-      const contactId = header.contact?.id;
-      const vatId =
-        embedded === undefined
-          ? contactId === undefined
-            ? undefined
-            : byContact.get(contactId)
-          : (embedded ?? undefined);
-      return [headerKey(header), vatId] as const;
-    }),
-  );
-}
+const BASIS_NOTE =
+  "Accrual (Sollbesteuerung) only. Freelancers (§ 22 Z 1 EStG) and businesses not required to " +
+  "keep books with up to 110,000 EUR turnover are taxed on payment by default (Istbesteuerung, " +
+  "§ 17 UStG 1994), usually with input VAT deductible only once paid; sevDesk's API does not tell " +
+  "which applies. For them these figures belong to other periods.";
 
-/** ZM candidates per (UID, kind). */
-async function buildZm(
-  client: SevdeskClient,
-  items: readonly { header: DocumentHeader; kind: "L" | "S"; net: Decimal }[],
-  signal: AbortSignal | undefined,
-): Promise<U30Preview["zm"]> {
-  const vatIds = await resolveVatIds(
-    client,
-    items.map((item) => item.header),
-    signal,
-  );
-  const entries = new Map<
-    string,
-    { vatId: string; kind: "L" | "S"; amount: Decimal; documents: Set<string> }
-  >();
-  let missing = decimal(0);
-  const missingDocs = new Set<string>();
-  for (const item of items) {
-    const vatId = vatIds.get(headerKey(item.header));
-    if (vatId === undefined) {
-      missing = add(missing, item.net);
-      missingDocs.add(headerKey(item.header));
-      continue;
-    }
-    const key = `${vatId}|${item.kind}`;
-    const entry = entries.get(key) ?? {
-      vatId,
-      kind: item.kind,
-      amount: decimal(0),
-      documents: new Set<string>(),
-    };
-    entry.amount = add(entry.amount, item.net);
-    entry.documents.add(headerKey(item.header));
-    entries.set(key, entry);
+const CAP_NOTE =
+  "Reading stopped at a cap: the figures are incomplete. Use a shorter period (month or quarter).";
+
+const CONTACTS_NOTE =
+  "The contacts could not be read completely, so suppliers abroad and buyers' UIDs may be missing.";
+
+const NOT_COVERED_NOTE =
+  "Not covered: Eigenverbrauch (Kz 001), intra-community acquisitions (Kz 070 ff.), tax owed as " +
+  "recipient (Kz 057, 048, 044, 032), import VAT (Kz 061, 083), corrections (Kz 062, 063, " +
+  "067, 090) and OSS. Input VAT (Kz 060) is the VAT on expense documents; its deductibility " +
+  "is not checked.";
+
+/** Notes when the period is no filing period or lies in another year than the form. */
+function formNotes(period: ReportPeriod): string[] {
+  const notes: string[] = [];
+  const month = Number(period.from.slice(5, 7));
+  const wholeMonths = period.from.endsWith("-01") && period.to === lastDayOfMonth(period.to);
+  const sameYear = period.from.slice(0, 4) === period.to.slice(0, 4);
+  const months = Number(period.to.slice(5, 7)) - month + 1;
+  const filingPeriod =
+    wholeMonths && sameYear && (months === 1 || (months === 3 && month % 3 === 1));
+  if (!filingPeriod) {
+    notes.push(
+      "The U 30 is filed for a calendar month or quarter: use these figures for this range only as " +
+        "a check (the annual return is the U 1).",
+    );
   }
-  return {
-    entries: [...entries.values()]
-      .sort((a, b) => a.vatId.localeCompare(b.vatId) || a.kind.localeCompare(b.kind))
-      .map((entry) => ({
-        vatId: entry.vatId,
-        kind: entry.kind,
-        amount: eur(entry.amount),
-        documents: entry.documents.size,
-      })),
-    ...(missingDocs.size === 0
-      ? {}
-      : { withoutVatId: { documents: missingDocs.size, amount: eur(missing) } }),
-  };
+  if (!sameYear || Number(period.to.slice(0, 4)) !== U30_FORM.year) {
+    notes.push(
+      `The lines follow the form of ${String(U30_FORM.year)}; other years' forms can differ.`,
+    );
+  }
+  return notes;
+}
+
+function smallBusinessNotes(notDeductible: Decimal): string[] {
+  return [
+    "Kleinunternehmer account (§ 6 Abs. 1 Z 27 UStG 1994): such a business usually files no " +
+      "Umsatzsteuervoranmeldung unless it owes tax, for example as recipient of a foreign service.",
+    ...(isZero(notDeductible)
+      ? []
+      : [
+          `The VAT on expense documents (${format(notDeductible, 2)} EUR) is not deductible (§ 12 ` +
+            "Abs. 3 UStG 1994) and is left out of Kz 060 and 095 (inputTaxNotDeductible).",
+        ]),
+  ];
+}
+
+/**
+ * The note when documents contradict the account's setting of today: the period may lie before a
+ * change between regular taxation and Kleinunternehmer.
+ */
+function regulationContradiction(sums: Sums, smallBusiness: boolean): string | undefined {
+  const taxed = U30_RATE_LINE_KEYS.some((key) => sums.lines.has(key));
+  const inputTax = sums.lines.get("060")?.tax ?? decimal(0);
+  const contradicts = smallBusiness ? taxed : sums.lines.has("016") && !isZero(inputTax);
+  if (!contradicts) return undefined;
+  return (
+    (smallBusiness
+      ? "The account is set to Kleinunternehmer today, but this period has sales with VAT"
+      : "The account charges VAT today, but this period has Kleinunternehmer sales (Kz 016)") +
+    ": the regulation changed, and with it whether input VAT is deductible. Check which one " +
+    "applied in this period."
+  );
+}
+
+function documentNotes(sums: Sums, scan: PositionScan, unknownDirection: number): string[] {
+  const zmKinds = new Set([...sums.zm.values()].map((entry) => entry.kind));
+  return [
+    ...(scan.unconvertible.length === 0
+      ? []
+      : [
+          `${plural(scan.unconvertible.length, "foreign-currency document")} without EUR values ` +
+            "left out.",
+        ]),
+    ...(unknownDirection === 0
+      ? []
+      : [
+          `${plural(unknownDirection, "voucher")} around the period marked as neither income nor ` +
+            "expense in sevDesk left out: correct them there.",
+        ]),
+    ...(sums.taxOnTaxFree === 0
+      ? []
+      : [
+          `VAT on a tax-free line in ${plural(sums.taxOnTaxFree, "position group")}: check the ` +
+            "documents.",
+        ]),
+    ...(sums.unidentified.size === 0
+      ? []
+      : [
+          `The supplier of ${plural(sums.unidentified.size, "expense document")} has no UID or ` +
+            "address in sevDesk and was taken as Austrian. For a supplier abroad the VAT is not " +
+            "deductible here, or you owe it as recipient.",
+        ]),
+    ...(zmKinds.has("S")
+      ? [
+          "Revenue with the 0 % custom tax set is taken as services to EU business customers with " +
+            "the place of supply in another EU state (§ 3a Abs. 6 UStG): not in Kz 000 or 021, " +
+            "only in the ZM (services). Check each one: other reverse-charge cases (for example " +
+            "§ 19 Abs. 1a–1e, Kz 000 and 021) belong elsewhere.",
+        ]
+      : []),
+    ...(zmKinds.has("L")
+      ? [
+          "Revenue with tax type eu is taken as goods (intra-community supplies, Kz 017); sevDesk " +
+            "uses the same type for services, which belong only in the ZM.",
+        ]
+      : []),
+    ...(sums.corrections.size === 0
+      ? []
+      : [
+          `${plural(sums.corrections.size, "credit note or cancellation", "credit notes or cancellations")} ` +
+            "counted in the period written. One for a sale of an earlier year belongs in Kz 090 " +
+            "(the tax only), not in Kz 000.",
+        ]),
+  ];
+}
+
+/** Notes on what the document dates searched can miss. */
+function windowNotes(
+  headers: readonly DocumentHeader[],
+  period: ReportPeriod,
+  searched: { readonly from: string; readonly to: string },
+): string[] {
+  const earlier = headers.filter((header) => {
+    const { date } = header;
+    if (header.direction === "expense" || date === undefined) return false;
+    const point = u30TaxPoint(header);
+    return date >= period.from && date <= period.to && point !== undefined && point < period.from;
+  }).length;
+  return [
+    ...(earlier === 0
+      ? []
+      : [
+          `${plural(earlier, "invoice")} written in this period ` +
+            `${earlier === 1 ? "belongs" : "belong"} to an earlier one (the month of supply, or ` +
+            "one month later at most) and is not counted here: check that the earlier return has it.",
+        ]),
+    `Documents dated ${searched.from} to ${searched.to} were read (${String(ACCRUAL_MARGIN_DAYS)} ` +
+      "days around the period); an invoice dated later or earlier whose supply falls into the " +
+      "period is missed. Check for invoices written long after the supply.",
+  ];
 }
 
 /** One sentence for the tool's summary. */
 export function u30Sentence(report: U30Preview): string {
-  const kz = (code: string): string | undefined => {
-    const entry = report.lines.find((candidate) => candidate.kz === code);
-    return entry?.base?.amount ?? entry?.tax?.amount;
-  };
-  const total = kz("000");
+  const total = report.lines.find((line) => line.kz === "000")?.base?.amount;
   return (
     `U 30 preview ${report.period.label} (not a filing): ` +
     (total === undefined ? "no revenue placed" : `Kz 000 ${total} EUR`) +
@@ -807,6 +849,7 @@ export function u30Sentence(report: U30Preview): string {
       : `, Kz 095 ${report.estimate.amount.amount} EUR`) +
     (report.apart.length === 0
       ? "."
-      : `, ${plural(report.apart.length, "group")} to place by hand.`)
+      : `, ${plural(report.apart.length, "group")} to place by hand.`) +
+    incompleteSuffix(report.coverage)
   );
 }
