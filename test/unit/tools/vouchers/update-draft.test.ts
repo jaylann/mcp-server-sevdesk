@@ -349,7 +349,7 @@ describe("sevdesk_voucher_update_draft", () => {
         prepareWrite(
           tool,
           { id: 9999, number: "X" },
-          new FakeSevdeskClient([missingVoucherRoute(9999)]),
+          new FakeSevdeskClient([regularRoute, missingVoucherRoute(9999)]),
         ),
       ),
     ).toBe(
@@ -407,7 +407,7 @@ describe("sevdesk_voucher_update_draft", () => {
       path: "/VoucherPos",
       response: { body: { objects: [positionRow()], total: 5000 } },
     };
-    const fake = new FakeSevdeskClient([voucherRoute(draftRow()), many]);
+    const fake = new FakeSevdeskClient([regularRoute, voucherRoute(draftRow()), many]);
     expect(await refusal(prepareWrite(tool, { id: 2101, number: "X" }, fake))).toContain(
       "has more positions than this server can read",
     );

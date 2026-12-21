@@ -117,8 +117,8 @@ function refuse(message: string): never {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Refuses accounts on bookkeeping system 1.0 (voucher writes need Update 2.0); an Austrian one as
- * Austrian (issue #10). `cacheOwner` is
+ * Refuses accounts on bookkeeping system 1.0 (voucher writes need Update 2.0). Callers run
+ * {@link refuseAustrianVouchers} first: moving an Austrian account would not help. `cacheOwner` is
  * the owner of the version cache (callers pass `options.cacheOwner`, i.e. `ctx.config`); without
  * it the version is cached per client, which a write preparation gets anew on every call.
  */
@@ -128,9 +128,6 @@ export async function assertUpdate2(
   cacheOwner?: object,
 ): Promise<void> {
   if ((await getBookkeepingSystemVersion(client, signal, { cacheOwner })) === "2.0") return;
-  // An Austrian 1.0 account is refused as Austrian: moving it to Update 2.0 would not help
-  // (review 2026-12, round 2). On 2.0 the callers check the country next.
-  await refuseAustrianVouchers(client, { cacheOwner: cacheOwner ?? client, signal });
   refuse(
     "This sevDesk account still uses bookkeeping system 1.0. Voucher writes need sevDesk " +
       "Update 2.0 (tax rules and booking accounts); create the voucher (Beleg) in the sevDesk " +
@@ -138,7 +135,10 @@ export async function assertUpdate2(
   );
 }
 
-/** Refuses an Austrian account for voucher writes (issue #10, D-147). */
+/**
+ * Refuses an Austrian account for voucher writes (issue #10, D-147). The first request of
+ * every voucher write (after the local checks), so that no other refusal sends the user to a tool that is refused as well.
+ */
 export async function refuseAustrianVouchers(
   client: SevdeskClient,
   options: { readonly cacheOwner: object; readonly signal?: AbortSignal | undefined },

@@ -397,7 +397,7 @@ export async function prepareInvoiceCreate(
     fact("Title", header),
     ...texts.facts,
     fact("Prices entered as", mode),
-    fact("Tax", taxText(basics.rule, basics.tax)),
+    fact("Tax", taxText(basics.rule, basics.tax, basics.taxSet)),
     fact("Tax text", basics.tax.taxText),
     ...(centre === undefined ? [] : [fact("Cost centre (Kostenstelle)", costCentreLabel(centre))]),
     ...positionFacts(basics.positions, mode, currency),

@@ -45,6 +45,7 @@ import {
   EINVOICE_FILE_KINDS,
   readReceiptFile,
   RECEIPT_UPLOADS,
+  refuseAustrianVouchers,
   resolveVoucherRule,
   type VoucherCallOptions,
   type VoucherPositionInput,
@@ -366,6 +367,8 @@ export async function prepareVoucherImport(
     sha256: args.fileSha256,
   });
   const parsed = await parseEInvoice(file.bytes, { fileName: file.name });
+  // The first request: no other advice helps on an account whose vouchers are not written.
+  await refuseAustrianVouchers(client, options);
   const suggestion = await planner(parsed, {
     client,
     cacheOwner: options.cacheOwner,

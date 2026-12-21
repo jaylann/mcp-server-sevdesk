@@ -9,7 +9,7 @@
  *   2026-10-01 show them accepted).
  * - Update 1.0: the rule's legacy `taxType` (default, eu, noteu, ss), from the spec's tax rule
  *   tables (spec/deviations.md D-005). Rules without a 1.0 equivalent are refused; custom tax sets
- *   (`taxType: custom` + `taxSet`) are not offered.
+ *   (`taxType: custom` + `taxSet`) are written on Austrian accounts only (`austria.ts`).
  *
  * The document-level `taxRate` is "not used anymore" (spec) and always sent as 0, as sevdesk-rs
  * does.
@@ -24,7 +24,7 @@ import { SevdeskError } from "../../sevdesk/errors.js";
 import type { SystemVersion } from "../../sevdesk/system-version.js";
 import type { TaxRegime } from "../account-settings.js";
 import { compare, toDecimalString } from "../money.js";
-import type { PreviewLanguage } from "../preview-text.js";
+import { phrase, type PreviewLanguage } from "../preview-text.js";
 import { type TaxRule, taxRuleById } from "../reference-data.js";
 
 /**
@@ -155,14 +155,27 @@ export function regimeRefusal(rule: TaxRule, regime: TaxRegime, scope: RuleScope
 export const UNKNOWN_REGIME_WARNING =
   "The VAT regulation of this sevDesk account (regular VAT or Kleinunternehmer, §19 UStG) could " +
   "not be read, so the tax rule was not checked against it. sevDesk refuses to finalize " +
-  "documents whose tax rule does not fit (e.g. tax rule 1 on a Kleinunternehmer account).";
+  "documents whose tax rule does not fit (e.g. tax rule 1 on a Kleinunternehmer account). The " +
+  "account's country is not known either: German tax rules and rates were assumed, which are " +
+  "wrong on an Austrian account.";
+
+/** Preview warning for readable settings with an unknown chart of accounts (trusted text). */
+export const UNKNOWN_COUNTRY_WARNING = phrase(
+  "The country of this sevDesk account could not be determined from its chart of accounts, so " +
+    "German tax rules and rates were assumed. On an Austrian account they are wrong.",
+  "Das Land dieses sevDesk-Kontos ließ sich nicht aus dem Kontenrahmen bestimmen. Deshalb " +
+    "wurden deutsche Steuerregeln und Steuersätze angenommen. Für ein österreichisches Konto " +
+    "sind sie falsch.",
+);
 
 /** The same unknown-regime warning for a German preview. */
 export const UNKNOWN_REGIME_WARNING_DE =
   "Die Umsatzsteuerregelung dieses sevDesk-Kontos (Regelbesteuerung oder Kleinunternehmer, " +
   "§19 UStG) konnte nicht gelesen werden. Die Steuerregel wurde daher nicht dagegen geprüft. " +
   "sevDesk verweigert das Fertigstellen bei einer unpassenden Steuerregel (z. B. Steuerregel 1 " +
-  "auf einem Kleinunternehmer-Konto).";
+  "auf einem Kleinunternehmer-Konto). Auch das Land des Kontos ist nicht bekannt: Es wurden " +
+  "deutsche Steuerregeln und Steuersätze angenommen, die für ein österreichisches Konto falsch " +
+  "sind.";
 
 /** Extra limit on the rates, e.g. "the rates of the source invoice". */
 export interface RateLimit {
@@ -171,17 +184,22 @@ export interface RateLimit {
   readonly owner: string;
 }
 
+/** What to add to the refusal of a rate the rule does not allow (trusted text, "" for nothing). */
+export type RateHint = (rule: TaxRule, rate: string, regime: TaxRegime | undefined) => string;
+
 /**
  * The tax rate of every position (same order as `positions`), checked against the rule's
  * `allowedTaxRates` and an optional extra limit. A position without a rate gets the rule's only
  * allowed rate (or the limit's only rate); otherwise it must say which rate applies. Throws a
- * `validation` error naming the position and the allowed rates.
+ * `validation` error naming the position and the allowed rates, with `hint`'s advice (default:
+ * the German rules).
  */
 export function resolveTaxRates(
   rule: TaxRule,
   positions: readonly { readonly taxRate?: string | undefined }[],
   limit?: RateLimit,
   regime?: TaxRegime,
+  hint: RateHint = rateHint,
 ): string[] {
   const allowed = rule.allowedTaxRates?.map(String);
   const candidates = limit?.rates ?? allowed;
@@ -196,7 +214,7 @@ export function resolveTaxRates(
           message:
             `${label} has no taxRate, and the only rate of ${limit?.owner ?? "the document"} ` +
             `(${toDecimalString(only)} %) is not allowed by tax rule ${rule.id} (${rule.nameDe}). ` +
-            `${rateChoice(rule, allowed)}${rateHint(rule, only, regime)}`,
+            `${rateChoice(rule, allowed)}${hint(rule, only, regime)}`,
         });
       }
       if (only !== undefined) return toDecimalString(only);
@@ -215,7 +233,7 @@ export function resolveTaxRates(
         kind: "validation",
         message:
           `${label} has a tax rate of ${rate} %, which tax rule ${rule.id} (${rule.nameDe}) ` +
-          `does not allow. ${rateChoice(rule, allowed)}${rateHint(rule, rate, regime)}`,
+          `does not allow. ${rateChoice(rule, allowed)}${hint(rule, rate, regime)}`,
       });
     }
     if (limit !== undefined && !includesRate(limit.rates, rate)) {

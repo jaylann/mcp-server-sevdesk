@@ -164,11 +164,11 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     const plan = await prepareWrite(tool, { file }, fake, { fileDirs: [dir] });
 
     expect(fake.writes()).toEqual([]);
-    // The version and the country, then the checksum check: one list read with the receipts
+    // The country and the version, then the checksum check: one list read with the receipts
     // embedded.
     expect(fake.calls.map((call) => call.path)).toEqual([
-      "/Tools/bookkeepingSystemVersion",
       "/SevClient",
+      "/Tools/bookkeepingSystemVersion",
       "/Voucher",
     ]);
     expect(plan.preview.action).toBe(

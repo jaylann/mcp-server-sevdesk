@@ -7,6 +7,7 @@ import { cleanText, currencyCode, splitTotals, type SumFields } from "../common.
 import type { DiscountRow } from "../document-discounts.js";
 import type { PreviewLanguage } from "../preview-text.js";
 import type { TaxRule } from "../reference-data.js";
+import type { AustrianTaxSet } from "./austria.js";
 import {
   type CreateTotals,
   type DiscountChange,
@@ -99,14 +100,23 @@ function storedTotalText(doc: SumFields & { readonly currency?: string | undefin
   return `gross ${totals.gross.amount} ${totals.gross.currency}${booked}`;
 }
 
+/** `, tax set 7001 "Reverse Charge"` for a document with a tax set (its text cleaned), else "". */
+export function taxSetText(taxSet: AustrianTaxSet | undefined, lang: PreviewLanguage): string {
+  if (taxSet === undefined) return "";
+  const de = lang === "de";
+  const name = taxSet.text === undefined ? "" : de ? ` „${taxSet.text}“` : ` "${taxSet.text}"`;
+  return `, ${de ? "Steuersatz-Eintrag" : "tax set"} ${String(taxSet.id)}${name}`;
+}
+
 /** The preview text of the tax setting, e.g. "tax rule 1 Umsatzsteuerpflichtige Umsätze". */
 export function taxText(
   rule: TaxRule | undefined,
   fields: { readonly taxRule?: unknown; readonly taxType?: string | undefined },
+  taxSet?: AustrianTaxSet,
 ): string {
   if (fields.taxType !== undefined) {
     const from = rule === undefined ? "" : ` (from tax rule ${taxRuleLabel(rule)})`;
-    return `tax type ${fields.taxType}${from}, bookkeeping 1.0`;
+    return `tax type ${fields.taxType}${from}, bookkeeping 1.0${taxSetText(taxSet, "en")}`;
   }
   return rule === undefined ? "stored tax rule" : `tax rule ${taxRuleLabel(rule)}`;
 }
@@ -242,7 +252,7 @@ export function logPricingChanges(
     log.note(
       "tax",
       "Tax",
-      `${taxText(basics.rule, basics.tax)}; text: ${basics.tax.taxText ?? "(none)"}`,
+      `${taxText(basics.rule, basics.tax, basics.taxSet)}; text: ${basics.tax.taxText ?? "(none)"}`,
     );
   }
   if (basics.currencyChanged) log.value("currency", "Currency", stored.currency, basics.currency);

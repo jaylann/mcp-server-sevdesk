@@ -68,6 +68,7 @@ import {
   readOptionalReceipt,
   receiptFacts,
   receiptSha256,
+  refuseAustrianVouchers,
   resolveVoucherPositions,
   resolveVoucherRule,
   supplierText,
@@ -246,6 +247,8 @@ export async function prepareVoucherCreateSpec(
     spec.deliveryDateUntil,
     false,
   );
+  // The first request: no other advice helps on an account whose vouchers are not written.
+  await refuseAustrianVouchers(client, options);
   const centre =
     spec.costCentre === undefined
       ? undefined
@@ -426,6 +429,8 @@ export async function prepareVoucherUpdate(
   const given = assertChanges(args, "voucher", COST_CENTRE_FLAGS);
   checkSupplierArgs(args.supplierId, args.supplierName, false);
   const file = await readOptionalReceipt(options, args.file, args.fileSha256);
+  // The first request: no other advice helps on an account whose vouchers are not written.
+  await refuseAustrianVouchers(client, options);
   const stored = await loadStoredVoucher(client, args.id, signal);
   const kind = checkDraft(stored, "changed");
   const centre = await costCentreUpdate(

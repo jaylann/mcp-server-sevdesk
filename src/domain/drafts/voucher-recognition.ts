@@ -171,12 +171,9 @@ export async function prepareVoucherRecognition(
   const file = await readReceiptFile({ files: options.files, signal: options.signal }, args.file, {
     sha256: args.fileSha256,
   });
-  // The account before anything is sent: the version, then the country (D-147).
+  // The first request: no other advice helps on an account whose vouchers are not written.
+  await refuseAustrianVouchers(client, options);
   await assertUpdate2(client, options.signal, options.cacheOwner);
-  await refuseAustrianVouchers(client, {
-    cacheOwner: options.cacheOwner,
-    signal: options.signal,
-  });
   const sameFile = await scanSameFile(client, receiptSha256(file), options.signal);
   const matches = sameFileMatches(sameFile);
   if (matches.length > 0 && args.allowDuplicate !== true) throw sameFileRefusal(matches);

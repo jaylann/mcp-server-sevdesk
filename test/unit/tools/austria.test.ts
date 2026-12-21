@@ -4,19 +4,48 @@
  * (UStVA, UStG tax rules, §13b audits, tax-rule drafts and vouchers) instead of answering them
  * with German rules. Nothing is written in any of these cases.
  */
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { voucherRegime } from "../../../src/domain/drafts/voucher-checks.js";
+import { parseEInvoice } from "../../../src/domain/einvoice/parse.js";
+import { planVoucherFromEInvoice } from "../../../src/domain/einvoice/voucher-suggestion.js";
 import { SevdeskError } from "../../../src/sevdesk/errors.js";
 import { invoiceCreateDraftTool } from "../../../src/tools/invoices/draft-create.js";
+import { invoiceEInvoicePreflightTool } from "../../../src/tools/invoices/einvoice-preflight.js";
 import { accountInfoTool } from "../../../src/tools/meta/account-info.js";
 import { referenceLookupTool } from "../../../src/tools/meta/reference-lookup.js";
 import { recordsAuditTool } from "../../../src/tools/reports/audit.js";
 import { vatPreviewAtTool, vatSummaryTool } from "../../../src/tools/reports/tax-tools.js";
 import { taxRuleSuggestTool } from "../../../src/tools/reports/vat-tools.js";
+import type { AnyWriteToolDefinition } from "../../../src/tools/types.js";
+import { voucherCreateDraftTool } from "../../../src/tools/vouchers/draft-create.js";
+import { voucherUpdateDraftTool } from "../../../src/tools/vouchers/draft-update.js";
+import { voucherFinalizeTool } from "../../../src/tools/vouchers/finalize.js";
+import { voucherImportEInvoiceTool } from "../../../src/tools/vouchers/import-einvoice.js";
+import { voucherRecognizeReceiptTool } from "../../../src/tools/vouchers/recognize-receipt.js";
 import { type FakeRoute, FakeSevdeskClient, testContext } from "../../helpers/fake-client.js";
 import { prepareWrite } from "../../helpers/write-tools.js";
 import { invoiceCreateArgs, invoiceCreateRoutes, withRoutes } from "./drafts/routes.js";
+import {
+  draftRow,
+  positionsRoute,
+  version1Route,
+  version2Route,
+  voucherRoute,
+} from "./vouchers/routes.js";
+import { CREATE_ARGS as VOUCHER_ARGS } from "./vouchers/wire.js";
+
+const E_INVOICE = fileURLToPath(
+  new URL("../../fixtures/einvoice/kosit/01.01a-INVOICE_uncefact.xml", import.meta.url),
+);
+
+const RECEIPT = fileURLToPath(
+  new URL("../../fixtures/einvoice/generated/plain-receipt.pdf", import.meta.url),
+);
 
 const AUSTRIA: FakeRoute = {
   path: "/SevClient",
@@ -153,9 +182,65 @@ describe("German-law features are refused on an Austrian account", () => {
     );
   });
 
-  it("a voucher with tax rules", async () => {
-    const fake = new FakeSevdeskClient([AUSTRIA]);
-    await blocked(voucherRegime(fake, { cacheOwner: {}, files: testContext(fake).files }), fake);
+  describe("every voucher write, before any other advice", () => {
+    const VERSIONS: Readonly<Record<string, FakeRoute>> = {
+      "1.0": version1Route,
+      "2.0": version2Route,
+    };
+    // Each draft has a problem of its own, whose German advice would name a refused tool.
+    const incomplete = [
+      voucherRoute(draftRow({ description: null, currency: "USD", taxRule: null })),
+      positionsRoute(2101, []),
+    ];
+    const calls: readonly (readonly [string, AnyWriteToolDefinition, unknown])[] = [
+      ["create", voucherCreateDraftTool, { ...VOUCHER_ARGS }],
+      ["update", voucherUpdateDraftTool, { id: 2101, number: "X" }],
+      ["finalize", voucherFinalizeTool, { id: 2101 }],
+      ["import", voucherImportEInvoiceTool(planVoucherFromEInvoice), { file: "rechnung.xml" }],
+      ["recognize", voucherRecognizeReceiptTool(), { file: "beleg.pdf" }],
+    ];
+    it.each(calls)("%s", async (_name, tool, args) => {
+      const dir = await mkdtemp(join(tmpdir(), "sevdesk-austria-"));
+      try {
+        await copyFile(E_INVOICE, join(dir, "rechnung.xml"));
+        await copyFile(RECEIPT, join(dir, "beleg.pdf"));
+        for (const [version, route] of Object.entries(VERSIONS)) {
+          const fake = new FakeSevdeskClient([AUSTRIA, route, ...incomplete]);
+          const error = await blocked(prepareWrite(tool, args, fake, { fileDirs: [dir] }), fake);
+          expect(error.message, version).not.toMatch(/sevdesk_voucher_|Update 2\.0/);
+          expect(fake.calls.map((call) => call.path)).toEqual(["/SevClient"]);
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("sevdesk_einvoice_parse: the reason comes first, and no German tax rule is suggested", async () => {
+    const parsed = await parseEInvoice(await readFile(E_INVOICE), { fileName: "rechnung.xml" });
+    const fake = new FakeSevdeskClient([
+      AUSTRIA,
+      { path: "/Contact", response: { fixture: "contacts/contacts-list.json" } },
+    ]);
+    const suggestion = await planVoucherFromEInvoice(parsed, { client: fake, cacheOwner: {} });
+    expect(suggestion.blocking[0]).toMatch(REFUSAL);
+    expect(suggestion).not.toHaveProperty("taxRuleId");
+    expect(suggestion.taxRuleReason).toContain("Austrian account");
+  });
+
+  it("sevdesk_invoice_einvoice_preflight", async () => {
+    const fake = new FakeSevdeskClient([
+      AUSTRIA,
+      { path: "/Invoice/1001", response: { fixture: "invoices/invoice-1001.json" } },
+    ]);
+    const error = await blocked(
+      invoiceEInvoicePreflightTool.handler(
+        invoiceEInvoicePreflightTool.input.parse({ id: 1001 }),
+        testContext(fake),
+      ),
+      fake,
+    );
+    expect(error.message).toContain("XRechnung");
   });
 });
 

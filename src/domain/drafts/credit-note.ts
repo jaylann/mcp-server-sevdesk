@@ -436,7 +436,7 @@ export async function prepareCreditNoteCreate(
     fact("Contact person", `${contactPerson.name} (user ${contactPerson.id})`),
     fact("Title", header),
     fact("Prices entered as", mode),
-    fact("Tax", taxText(basics.rule, basics.tax)),
+    fact("Tax", taxText(basics.rule, basics.tax, basics.taxSet)),
     fact("Tax text", basics.tax.taxText),
     ...(centre === undefined ? [] : [fact("Cost centre (Kostenstelle)", costCentreLabel(centre))]),
     ...positionFacts(basics.positions, mode, currency),
@@ -993,6 +993,7 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
       label: `The source invoice ${source.invoice.id}`,
       taxType: source.invoice.tax.taxType,
       taxSetId: source.invoice.tax.taxSetId,
+      taxText: source.invoice.tax.text,
     },
   };
 }

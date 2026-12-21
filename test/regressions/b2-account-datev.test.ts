@@ -19,7 +19,7 @@ import { SevdeskError } from "../../src/sevdesk/errors.js";
 import { voucherCreateDraftTool } from "../../src/tools/vouchers/draft-create.js";
 import { voucherUpdateDraftTool } from "../../src/tools/vouchers/draft-update.js";
 import { voucherFinalizeTool } from "../../src/tools/vouchers/finalize.js";
-import { jsonResponse } from "../helpers/fake-fetch.js";
+import { type FakeReply, jsonResponse } from "../helpers/fake-fetch.js";
 import { executeWrite } from "../helpers/write-tools.js";
 import { draftRow, positionRow } from "../unit/tools/vouchers/routes.js";
 import { CREATE_ARGS, fixtureReply, wireClient } from "../unit/tools/vouchers/wire.js";
@@ -34,9 +34,11 @@ async function refused(run: Promise<unknown>): Promise<string> {
   return (error as SevdeskError).message;
 }
 
-const guidanceReads = () => [
-  fixtureReply("meta/bookkeeping-system-version.json"),
+/** The account settings come first (is it an Austrian account?), then what each call reads. */
+const guidanceReads = (...stored: FakeReply[]) => [
   fixtureReply("drafts/sev-client.json"),
+  ...stored,
+  fixtureReply("meta/bookkeeping-system-version.json"),
   fixtureReply("recorded/2026-11-07/meta/receipt-guidance-all.json"),
 ];
 
@@ -98,11 +100,12 @@ describe("B2: account × tax rule × rate is checked against ReceiptGuidance bef
   });
 
   it("checks the stored positions again when an update changes the tax rule", async () => {
-    const { client, fake } = wireClient([
-      jsonResponse({ objects: [draftRow()] }),
-      jsonResponse({ objects: [positionRow()], total: 1 }),
-      ...guidanceReads(),
-    ]);
+    const { client, fake } = wireClient(
+      guidanceReads(
+        jsonResponse({ objects: [draftRow()] }),
+        jsonResponse({ objects: [positionRow()], total: 1 }),
+      ),
+    );
     const message = await refused(
       executeWrite(voucherUpdateDraftTool, { id: 2101, taxRuleId: 12 }, client),
     );
@@ -112,11 +115,12 @@ describe("B2: account × tax rule × rate is checked against ReceiptGuidance bef
 
   it("checks a stored draft once more before it is finalized", async () => {
     const wrong = positionRow({ accountDatev: { id: "5192", objectName: "AccountDatev" } });
-    const { client, fake } = wireClient([
-      jsonResponse({ objects: [draftRow()] }),
-      jsonResponse({ objects: [wrong], total: 1 }),
-      ...guidanceReads(),
-    ]);
+    const { client, fake } = wireClient(
+      guidanceReads(
+        jsonResponse({ objects: [draftRow()] }),
+        jsonResponse({ objects: [wrong], total: 1 }),
+      ),
+    );
     const message = await refused(executeWrite(voucherFinalizeTool, { id: 2101 }, client));
     expect(message).toContain("Position 1: account 5192 (no. 4400) cannot be used for expense");
     expect(fake.requests.every((request) => request.method === "GET")).toBe(true);

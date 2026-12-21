@@ -1,7 +1,7 @@
 /**
  * Sales drafts on an Austrian sevDesk account (chart skrAt) on bookkeeping system 1.0 (issue #10):
  * tax rules map to the 1.0 tax types the account's own documents carry, with Austrian rates
- * (0, 10, 13, 20 %): `default` for domestic sales, `custom` with the account's 0 % tax set for
+ * (0, 4.9, 10, 13, 20 %): `default` for domestic sales, `custom` with the account's 0 % tax set for
  * reverse charge to EU business customers, `noteu` for customers outside the EU. German-only
  * rules, German rates and Update 2.0 are refused before anything is sent.
  */
@@ -11,14 +11,13 @@ import {
   AUSTRIAN_DRAFT_WARNING,
   AUSTRIAN_DRAFT_WARNING_DE,
 } from "../../../../src/domain/drafts/austria.js";
-import { SevdeskError } from "../../../../src/sevdesk/errors.js";
+import type { SevdeskError } from "../../../../src/sevdesk/errors.js";
 import { creditNoteCreateDraftTool } from "../../../../src/tools/credit-notes/draft-create.js";
 import { invoiceCreateDraftTool } from "../../../../src/tools/invoices/draft-create.js";
 import { invoiceCreateRecurringTool } from "../../../../src/tools/invoices/recurring-create.js";
 import { invoiceUpdateRecurringTool } from "../../../../src/tools/invoices/recurring-update.js";
 import { orderCreateDraftTool } from "../../../../src/tools/orders/draft-create.js";
 import { orderUpdateDraftTool } from "../../../../src/tools/orders/draft-update.js";
-import type { AnyWriteToolDefinition } from "../../../../src/tools/types.js";
 import { type FakeRoute, FakeSevdeskClient, loadFixture } from "../../../helpers/fake-client.js";
 import { prepareWrite } from "../../../helpers/write-tools.js";
 import {
@@ -27,6 +26,7 @@ import {
   templateRow,
 } from "../invoices/recurring-manage-routes.js";
 import { recurringCreateArgs, recurringCreateRoutes } from "../invoices/recurring-routes.js";
+import { AUSTRIA, austrian, austrianSmall, plan, refused, TAX_SETS } from "./austria-routes.js";
 import {
   creditNoteCreateArgs,
   creditNoteCreateRoutes,
@@ -45,35 +45,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const AUSTRIA: FakeRoute = {
-  path: "/SevClient",
-  response: { fixture: "meta/sev-client-austria.json" },
-};
-const TAX_SETS: FakeRoute = {
-  path: "/TaxSet",
-  response: { fixture: "meta/tax-sets-austria.json" },
-};
-
-/** An Austrian 1.0 account in front of `routes`. */
-function austrian(routes: readonly FakeRoute[], ...extra: FakeRoute[]): FakeRoute[] {
-  return withRoutes(routes, AUSTRIA, version1Route, TAX_SETS, ...extra);
-}
-
-/** The Austrian account as a Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994). */
-const AUSTRIA_SMALL: FakeRoute = (() => {
-  const row = (
-    loadFixture("meta/sev-client-austria.json").body as {
-      objects: Record<string, unknown>[];
-    }
-  ).objects[0];
-  return { path: "/SevClient", response: { body: { objects: [{ ...row, smallSettlement: 1 }] } } };
-})();
-
-/** An Austrian 1.0 Kleinunternehmer account in front of `routes`. */
-function austrianSmall(routes: readonly FakeRoute[], ...extra: FakeRoute[]): FakeRoute[] {
-  return withRoutes(routes, AUSTRIA_SMALL, version1Route, TAX_SETS, ...extra);
-}
-
 const offerAt20 = {
   contactId: 1001,
   type: "offer",
@@ -83,28 +54,8 @@ const offerAt20 = {
   ],
 };
 
-interface Prepared {
-  readonly preview: { readonly warnings: readonly string[]; readonly facts: readonly unknown[] };
-  readonly state: { readonly body: Record<string, Record<string, unknown> & unknown[]> };
-}
-
-async function plan(tool: AnyWriteToolDefinition, args: unknown, routes: readonly FakeRoute[]) {
-  const client = new FakeSevdeskClient(routes);
-  const prepared = (await prepareWrite(tool, args, client)) as Prepared;
-  expect(client.writes()).toEqual([]);
-  return { client, prepared };
-}
-
-async function refusal(
-  tool: AnyWriteToolDefinition,
-  args: unknown,
-  routes: readonly FakeRoute[],
-): Promise<SevdeskError> {
-  const client = new FakeSevdeskClient(routes);
-  const error: unknown = await prepareWrite(tool, args, client).catch((thrown: unknown) => thrown);
-  expect(error).toBeInstanceOf(SevdeskError);
-  expect(client.writes()).toEqual([]);
-  return error as SevdeskError;
+async function refusal(...args: Parameters<typeof refused>): Promise<SevdeskError> {
+  return (await refused(...args)).error;
 }
 
 describe("offers (sevdesk_order_create_draft) on an Austrian 1.0 account", () => {

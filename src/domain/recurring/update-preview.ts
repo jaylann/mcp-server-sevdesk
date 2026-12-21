@@ -15,20 +15,22 @@ import {
   severalDiscountsWarning,
 } from "../document-discounts.js";
 import { TEXT_MAX } from "../document-positions.js";
-import { AUSTRIAN_DRAFT_WARNING, AUSTRIAN_DRAFT_WARNING_DE } from "../drafts/austria.js";
 import { storedDiscountState } from "../drafts/discount.js";
+import { taxSetText } from "../drafts/document.js";
 import type { Amounts, DraftPosition, PriceMode } from "../drafts/positions.js";
 import { addressText, type DraftPreview, moneyText, type PreviewFact } from "../drafts/preview.js";
 import type { UpdateBasics } from "../drafts/shared.js";
 import {
   taxRuleLabel,
   taxRuleWarnings,
+  UNKNOWN_COUNTRY_WARNING,
   UNKNOWN_REGIME_WARNING,
   UNKNOWN_REGIME_WARNING_DE,
 } from "../drafts/tax.js";
 import {
   bothPreviews,
   dateText,
+  inLanguage,
   type Phrase,
   phrase,
   type PreviewLanguage,
@@ -316,13 +318,14 @@ function discountFactText(
 }
 
 function taxRuleText(input: TemplateUpdatePreviewInput, lang: PreviewLanguage): string | undefined {
-  const { rule, tax } = input.basics;
+  const { rule, tax, taxSet } = input.basics;
   if (rule === undefined) return undefined;
+  const set = taxSetText(taxSet, lang);
   const taxType = tax.taxType;
   if (taxType === undefined) return taxRuleLabel(rule);
   return lang === "de"
-    ? `Steuerart ${taxType} (aus Steuerregel ${taxRuleLabel(rule)}), Buchhaltung 1.0`
-    : `tax type ${taxType} (from tax rule ${taxRuleLabel(rule)}), bookkeeping 1.0`;
+    ? `Steuerart ${taxType} (aus Steuerregel ${taxRuleLabel(rule)}), Buchhaltung 1.0${set}`
+    : `tax type ${taxType} (from tax rule ${taxRuleLabel(rule)}), bookkeeping 1.0${set}`;
 }
 
 function nextRunText(input: TemplateUpdatePreviewInput, lang: PreviewLanguage): string {
@@ -671,11 +674,11 @@ function warnings(
         ? UNKNOWN_REGIME_WARNING_DE
         : UNKNOWN_REGIME_WARNING
       : undefined,
-    ...(basics.rule !== undefined && taxOrPositions
-      ? basics.austrian
-        ? [lang === "de" ? AUSTRIAN_DRAFT_WARNING_DE : AUSTRIAN_DRAFT_WARNING]
-        : taxRuleWarnings(basics.rule, basics.regime, lang)
+    basics.countryUnknown && taxOrPositions ? UNKNOWN_COUNTRY_WARNING[lang] : undefined,
+    ...(basics.rule !== undefined && taxOrPositions && !basics.austrian
+      ? taxRuleWarnings(basics.rule, basics.regime, lang)
       : []),
+    ...inLanguage(basics.austrianNotes, lang),
     input.taxHint?.[lang],
   ];
   return list.filter((warning): warning is string => warning !== undefined);

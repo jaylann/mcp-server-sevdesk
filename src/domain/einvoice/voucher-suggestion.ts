@@ -291,28 +291,29 @@ export async function planVoucherFromEInvoice(
     contacts,
     ownInvoice,
   };
-  // An Austrian account: the suggested tax rule and booking account follow German law (issue #10).
-  const austrian = settings?.country === "AT";
-  const suggest = (lang?: "de"): EInvoiceVoucherSuggestion => {
-    const suggestion = suggestVoucherFields(parsed, inputs, lang);
-    if (!austrian) return suggestion;
-    const reason =
-      lang === "de"
-        ? AUSTRIAN_ACCOUNT_BLOCKING_DE
-        : `${austrianAccountMessage("Importing an e-invoice as a voucher")}.`;
-    return { ...suggestion, blocking: [reason, ...suggestion.blocking] };
-  };
-  const suggestion = suggest();
+  const suggestion = suggestVoucherFields(parsed, inputs);
+  if (settings?.country === "AT") return austrianSuggestion(suggestion);
   return ctx.includeGermanPreview === true
-    ? { ...suggestion, previewDe: suggest("de") }
+    ? { ...suggestion, previewDe: suggestVoucherFields(parsed, inputs, "de") }
     : suggestion;
 }
 
-/** German blocking reason on an Austrian account (see `austrianAccountMessage`). */
-const AUSTRIAN_ACCOUNT_BLOCKING_DE =
-  "Dies ist ein österreichisches sevDesk-Konto (Kontenrahmen skrAt). Der Import als Beleg " +
-  "wendet deutsches Steuerrecht an, das dieser Server für österreichische Konten noch nicht " +
-  "unterstützt (Issue #10 von mcp-server-sevdesk). Bitte im sevDesk-Webportal erfassen.";
+/**
+ * The suggestion for an Austrian account: blocked, and without the tax rule, which follows German
+ * law (issue #10). Only the parse tool sees it; the import refuses such an account before it
+ * plans anything, so there is no German preview.
+ */
+function austrianSuggestion(suggestion: EInvoiceVoucherSuggestion): EInvoiceVoucherSuggestion {
+  const { taxRuleId: _germanRule, ...rest } = suggestion;
+  return {
+    ...rest,
+    taxRuleReason: "None: the tax rules of vouchers follow German law (Austrian account).",
+    blocking: [
+      `${austrianAccountMessage("Importing an e-invoice as a voucher")}.`,
+      ...suggestion.blocking,
+    ],
+  };
+}
 
 /** Most invoices read when looking for the e-invoice's number. */
 const OWN_INVOICE_LIMIT = 10;
