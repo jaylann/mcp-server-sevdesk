@@ -215,7 +215,8 @@ export const vatPreviewAtTool = defineTool({
     "(20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 017 (goods to EU businesses), 016 " +
     "(Kleinunternehmer); 060 input VAT; ZM candidates per UID. Everything sevDesk's 1.0 tax types " +
     "leave open is listed apart with the reason (noteu, 19 %, suppliers abroad, buyers without an " +
-    "EU UID, reverse charge received), and Kz 095 is given only when nothing is open. Reads " +
+    "EU UID, reverse charge received); Kz 095 is withheld when something found is open, and the " +
+    "notes name what cannot be found. Reads " +
     "documents dated up to 62 days around the period, positions one by one (up to " +
     `${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} documents). Check before filing via FinanzOnline.`,
   toolset: "reports",

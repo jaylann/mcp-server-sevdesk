@@ -1,4 +1,4 @@
-<!-- translated-from: docs/faq.md sha256:9bd0ff0af0b1 -->
+<!-- translated-from: docs/faq.md sha256:6ab08eadc1f8 -->
 
 # Häufige Fragen
 
@@ -244,10 +244,11 @@ Abo-Rechnungen mit österreichischen Steuersätzen anlegen.
 Umsatzsteuervoranmeldung (U 30); sie ist zum Prüfen da, keine Meldung, und deckt nur die
 Sollbesteuerung ab.
 
-Was deutschem Recht folgt, lehnt der Server dort ab, statt deutsche Antworten zu geben: Belege, die
+Was deutschem Recht folgt, lehnt der Server dort ab, statt deutsche Antworten zu geben: Belege anlegen,
+importieren und fertigstellen, die
 Umsatzsteuer-Auswertung (UStVA), die Umsatzsteuer-Prüfungen, die Steuerregel-Hilfe und die Prüfung
-auf E-Rechnungs-Tauglichkeit. Mit sevDesk Update 2.0 lässt sich ein österreichisches Konto nur
-lesen. Die Zuordnung stammt von einem einzigen österreichischen Konto, und über den Server wurde
+auf E-Rechnungs-Tauglichkeit. Mit sevDesk Update 2.0 lehnt er auch Verkaufsentwürfe und die
+Vorschau der U 30 ab. Die Zuordnung stammt von einem einzigen österreichischen Konto, und über den Server wurde
 noch kein österreichischer Beleg testweise gespeichert: Prüfe also jeden Entwurf in sevDesk.
 
 ### Kann es Abo-Rechnungen einrichten?

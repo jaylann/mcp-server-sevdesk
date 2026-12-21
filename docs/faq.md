@@ -223,9 +223,10 @@ with Austrian rates. [`sevdesk_vat_preview_at`](tools.md#sevdesk_vat_preview_at)
 Umsatzsteuervoranmeldung (U 30); it is a preview to check, not a filing, and it covers accrual
 accounting only.
 
-What follows German law is refused there instead of giving German answers: vouchers (Belege), the
+What follows German law is refused there instead of giving German answers: creating, importing and
+finalizing vouchers (Belege), the
 VAT summary (UStVA), the VAT audits, the tax-rule helper and the e-invoice preflight. On sevDesk
-Update 2.0, an Austrian account can only be read. The mapping was recorded on one Austrian account
+Update 2.0, sales drafts and the U 30 preview are refused too. The mapping was recorded on one Austrian account
 and no Austrian document was saved through the server for testing yet, so check each draft in
 sevDesk.
 

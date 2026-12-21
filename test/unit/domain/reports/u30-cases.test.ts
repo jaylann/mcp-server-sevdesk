@@ -416,7 +416,7 @@ describe("money received before the supply", () => {
       };
       const { report, kz095, notes } = await preview([doc], { period: month(1) });
       expect(kz095, invoiceType).toBeUndefined();
-      expect(report.coverage.advanceInvoices).toMatchObject({ paidBeforeCounted: 1 });
+      expect(report.coverage.paidBeforeSupply).toMatchObject({ paidBeforeCounted: 1 });
       expect(notes).toContain("when the payment is received");
     }
   });
@@ -433,7 +433,7 @@ describe("money received before the supply", () => {
     expect((await preview([doc], { period: month(1) })).kz095).toBeUndefined();
     const paid = await preview([doc], { period: month(2) });
     expect(paid.kz095).toBeUndefined();
-    expect(paid.report.coverage.advanceInvoices).toMatchObject({ paidAfterCounted: 1 });
+    expect(paid.report.coverage.paidBeforeSupply).toMatchObject({ paidAfterCounted: 1 });
   });
 
   it("flags an invoice paid in an earlier month than its supply", async () => {
@@ -585,6 +585,193 @@ describe("suppliers and buyers the account does not know", () => {
     expect(reasons).toBe("");
     const austrian = await preview([sale], { parties: [{ id: 1001, vatNumber: "ATU12345678" }] });
     expect(austrian.reasons).toContain("Austrian UID");
+  });
+});
+
+describe("money that moved before the supply, seen from every month (review of 2026-12-22)", () => {
+  const early = { date: "2026-03-10", delivery: "2026-04-20", rate: "20" } as const;
+  const kz095 = async (doc: DocSpec, value: number, smallBusiness?: boolean) =>
+    (await preview([doc], { period: month(value), smallBusiness })).kz095;
+
+  it.each([
+    ["part-paid invoice without a payment date", { ...early, status: "750" }],
+    ["paid invoice without a payment date", { ...early, status: "1000" }],
+    [
+      "revenue voucher",
+      { ...early, kind: "revenue_voucher", status: "1000", payDate: "2026-03-10" },
+    ],
+    [
+      "prepaid purchase",
+      { ...early, kind: "expense_voucher", status: "1000", payDate: "2026-03-10" },
+    ],
+    ["part-paid purchase", { ...early, kind: "expense_voucher", status: "750" }],
+  ] as const)("%s: withheld in both months", async (_name, doc) => {
+    expect(await kz095(doc as DocSpec, 3)).toBeUndefined();
+    expect(await kz095(doc as DocSpec, 4)).toBeUndefined();
+  });
+
+  it("does not touch purchases without VAT, or any purchase of a Kleinunternehmer", async () => {
+    const purchase: DocSpec = {
+      ...early,
+      kind: "expense_voucher",
+      status: "1000",
+      payDate: "2026-03-10",
+    };
+    expect(await kz095({ ...purchase, rate: "0" }, 4)).toBe("0.00");
+    expect(await kz095(purchase, 4, true)).toBe("0.00");
+  });
+
+  it("does not flag an ordinary purchase or sale paid in or after its month", async () => {
+    for (const kind of ["invoice", "expense_voucher"] as const) {
+      const doc: DocSpec = {
+        kind,
+        date: "2026-03-10",
+        rate: "20",
+        status: "1000",
+        payDate: "2026-03-20",
+      };
+      expect(await kz095(doc, 3), kind).toBeDefined();
+    }
+  });
+
+  it("always says which payments sevDesk's data cannot show", async () => {
+    const { notes } = await preview([]);
+    expect(notes).toMatch(/one payment date per document.*instalment/s);
+  });
+
+  it("withholds Kz 095 when a final invoice counts", async () => {
+    const { kz095: estimate, notes } = await preview([
+      { date: MARCH, rate: "20", net: "1000", extra: { invoiceType: "ER" } },
+    ]);
+    expect(estimate).toBeUndefined();
+    expect(notes).toContain("final invoice");
+  });
+});
+
+describe("amounts that do not fit together", () => {
+  it.each([
+    ["sale at 20 % without tax", { rate: "20", tax: "0" }],
+    ["sale at 10 % with 20 % tax", { rate: "10", tax: "20" }],
+    ["expense at 20 % with 50 tax", { kind: "expense_voucher", rate: "20", tax: "50" }],
+  ] as const)("%s is listed apart", async (_name, doc) => {
+    const result = await preview([{ date: MARCH, ...doc }]);
+    expect(result.kz095).toBeUndefined();
+    expect(result.reasons).toContain("does not fit the rate");
+  });
+
+  it("accepts ordinary rounding differences", async () => {
+    const result = await preview([
+      { date: MARCH, rate: "20", net: "0.02", tax: "0.01" },
+      { date: MARCH, rate: "20", net: "33.33", tax: "6.67" },
+      { date: MARCH, rate: "10", net: "999.99", tax: "100.03" },
+    ]);
+    expect(result.reasons).toBe("");
+    expect(result.kz095).toBe("106.71");
+  });
+
+  it("ignores lines of 0.00, whatever their rate or tax type", async () => {
+    const result = await preview([
+      {
+        date: MARCH,
+        rate: "20",
+        positions: [
+          { rate: "20", net: "100", tax: "20" },
+          { rate: "0", net: "0", tax: "0" },
+        ],
+      },
+      {
+        kind: "expense_voucher",
+        date: MARCH,
+        rate: "20",
+        positions: [
+          { rate: "20", net: "100", tax: "20" },
+          { rate: "7", net: "0", tax: "0" },
+        ],
+      },
+      { date: MARCH, rate: "0", taxType: "noteu", net: "0", tax: "0" },
+    ]);
+    expect(result.reasons).toBe("");
+    expect(result.kz095).toBe("0.00");
+  });
+
+  it("a correction of a 4.9 % sale is judged by its supply date", async () => {
+    const result = await preview(
+      [{ kind: "credit_note", date: "2026-07-15", delivery: "2026-06-01", rate: "4.9" }],
+      { period: month(7) },
+    );
+    expect(result.reasons).toContain("1 July 2026");
+  });
+});
+
+describe("what the account data leaves open", () => {
+  const purchase: DocSpec = { kind: "expense_voucher", date: MARCH, rate: "20" };
+
+  it("always names the regulation it applied", async () => {
+    expect((await preview([purchase])).notes).toMatch(/set today \(regular taxation\)/);
+    expect((await preview([purchase], { smallBusiness: true })).notes).toMatch(
+      /set today \(Kleinunternehmer\)/,
+    );
+  });
+
+  it("counts a supplier with addresses here and abroad as unidentified", async () => {
+    const { report, notes } = await preview([purchase], {
+      parties: [supplier({ country: "AT" }), { ...supplier({ country: "DE" }) }],
+    });
+    expect(report.coverage.suppliersUnidentified).toBe(1);
+    expect(notes).toContain("taken as Austrian");
+  });
+
+  it("withholds Kz 095 when a supplier's country cannot be resolved", async () => {
+    const unresolved: FakeRoute = {
+      path: "/ContactAddress",
+      response: {
+        body: {
+          objects: [
+            {
+              id: "1",
+              objectName: "ContactAddress",
+              contact: { id: "1003", objectName: "Contact" },
+              country: { id: "999", objectName: "StaticCountry" },
+            },
+          ],
+        },
+      },
+    };
+    const { kz095, notes } = await preview([purchase], {
+      parties: [supplier({})],
+      before: [unresolved],
+    });
+    expect(kz095).toBeUndefined();
+    expect(notes).toContain("contacts could not be read");
+  });
+
+  it("reads a supplier's addresses again when the address list came in pages", async () => {
+    const address = (id: number, contact: number, country: string) => ({
+      id: String(id),
+      objectName: "ContactAddress",
+      contact: { id: String(contact), objectName: "Contact" },
+      country: { id: country, objectName: "StaticCountry" },
+    });
+    const own: FakeRoute = {
+      path: "/ContactAddress",
+      query: { "contact[id]": 1003 },
+      response: { body: { objects: [address(1, 1003, "1")] } },
+    };
+    const pages: FakeRoute = {
+      path: "/ContactAddress",
+      response: {
+        body: {
+          objects: Array.from({ length: 1000 }, (_, index) => address(index + 10, 7000, "3")),
+          total: 1500,
+        },
+      },
+    };
+    const { reasons, kz095 } = await preview([purchase], {
+      parties: [supplier({})],
+      before: [own, pages],
+    });
+    expect(reasons).toContain("supplier abroad");
+    expect(kz095).toBeUndefined();
   });
 });
 

@@ -13,13 +13,13 @@
  * Kz 095 (Zahllast / Gutschrift) is estimated only when everything was read and classified: nothing
  * apart (whatever its recorded tax: a recipient's own VAT is exactly what is not booked), no
  * foreign-currency document without EUR values, no VAT on a tax-free line, no payment before the
- * supply, no voucher without a direction, no sign that the account changed its regulation since,
+ * supply, no final invoice, no voucher without a direction, no sign that the account changed its regulation since,
  * no paged day, and readable contacts. A wrong amount that looks complete is the one thing this
  * report must not give.
  *
  * Who the other party is comes from the contact list (one read, `loadPartyDirectory`), for
- * expenses and for buyers the invoice does not embed. A supplier without a UID and an address is
- * taken as Austrian; `coverage.suppliersUnidentified` counts them.
+ * expenses and for buyers the invoice does not embed. A supplier whose UID and addresses do not say
+ * where it is, is taken as Austrian; `coverage.suppliersUnidentified` counts them.
  *
  * Documents are listed by document date, from {@link ACCRUAL_MARGIN_DAYS} days before to as many
  * after the period (the German summary's window); `coverage.searched` gives the bounds, and a
@@ -42,7 +42,13 @@ import {
   money,
   subtract,
 } from "../money.js";
-import { loadPartyDirectory, type PartyFacts } from "./audit/parties.js";
+import {
+  loadPartyDirectory,
+  type PartyDirectory,
+  type PartyFacts,
+  rereadPartyAddresses,
+  vatIdArea,
+} from "./audit/parties.js";
 import {
   type DocumentHeader,
   headerKey,
@@ -63,7 +69,7 @@ import {
 } from "./shared.js";
 import {
   AUSTRIAN_RATES,
-  isTaxableSale,
+  movesWithPayment,
   supplierPlace,
   U30_LINE_ORDER,
   U30_LINES,
@@ -216,13 +222,15 @@ export const u30PreviewSchema = z.object({
     suppliersUnidentified: z
       .number()
       .int()
-      .describe("Expense documents whose supplier has no UID or address; taken as Austrian."),
-    advanceInvoices: z
+      .describe(
+        "Expense documents whose supplier's UID and addresses do not say where it is; taken as Austrian.",
+      ),
+    paidBeforeSupply: z
       .object({
         countedInPeriod: z
           .number()
           .int()
-          .describe("In this period's lines at their supply date; the VAT may be due earlier."),
+          .describe("In this period's lines, but (possibly) paid in an earlier one."),
         paidBeforeCounted: z
           .number()
           .int()
@@ -234,10 +242,14 @@ export const u30PreviewSchema = z.object({
       })
       .optional()
       .describe(
-        "Taxable invoices with money received before the supply, and advance invoices " +
-          "(Anzahlungsrechnungen, type AR): the VAT is due when the payment is received (§ 19 " +
-          "Abs. 2 Z 1 lit. a UStG 1994); check them by hand.",
+        "Sales and purchases with VAT that were paid before the supply, and advance invoices " +
+          "(Anzahlungsrechnungen, type AR): the VAT is due, or deductible, when paid (§ 19 Abs. 2 " +
+          "Z 1 lit. a, § 12 Abs. 1 Z 1 lit. b UStG 1994). Check them by hand.",
       ),
+    finalInvoices: z
+      .number()
+      .int()
+      .describe("Final invoices (type ER) in the period; they may repeat the VAT of advances."),
   }),
   inputTaxNotDeductible: moneySchema
     .optional()
@@ -315,7 +327,12 @@ export async function u30Preview(
   });
   const sums = addUp(scan, parties, params.smallBusiness === true);
 
-  const advances = advanceInvoicesOf(listed.headers, new Set(inPeriod), period);
+  const smallBusiness = params.smallBusiness === true;
+  const prepaid = paidBeforeSupplyOf(listed.headers, new Set(inPeriod), period, smallBusiness);
+  const finalInvoices = inPeriod.filter(
+    (header) =>
+      header.invoiceType === FINAL_INVOICE_TYPE && movesWithPayment(header, smallBusiness),
+  ).length;
   const incomplete = scan.documents.filter((document) => !document.positionsComplete);
   const capped = listed.truncated || (scan.notRead > 0 && !scan.timedOut);
   const pagedNote = pagedRangesNote(listed);
@@ -332,7 +349,8 @@ export async function u30Preview(
     sums.taxOnTaxFree === 0 &&
     scan.unconvertible.length === 0 &&
     listed.excluded.unknown_direction === 0 &&
-    advances === undefined &&
+    prepaid === undefined &&
+    finalInvoices === 0 &&
     contradiction === undefined;
   const outputTax = U30_RATE_LINE_KEYS.reduce(
     (sum, key) => add(sum, sums.lines.get(key)?.tax ?? decimal(0)),
@@ -381,11 +399,13 @@ export async function u30Preview(
       },
       unconvertibleCount: scan.unconvertible.length,
       suppliersUnidentified: sums.unidentified.size,
-      ...(advances === undefined ? {} : { advanceInvoices: advances }),
+      ...(prepaid === undefined ? {} : { paidBeforeSupply: prepaid }),
+      finalInvoices,
     },
     ...(isZero(sums.notDeductible) ? {} : { inputTaxNotDeductible: eur(sums.notDeductible) }),
     notes: [
       BASIS_NOTE,
+      regulationNote(smallBusiness),
       ...formNotes(period),
       ...(params.smallBusiness === true ? smallBusinessNotes(sums.notDeductible) : []),
       ...(capped ? [CAP_NOTE] : []),
@@ -399,7 +419,9 @@ export async function u30Preview(
       ...(parties.readable ? [] : [CONTACTS_NOTE]),
       ...documentNotes(sums, scan, listed.excluded.unknown_direction),
       ...(contradiction === undefined ? [] : [contradiction]),
-      ...(advances === undefined ? [] : [advanceInvoiceNote(advances)]),
+      ...(prepaid === undefined ? [] : [paidBeforeSupplyNote(prepaid)]),
+      ...(finalInvoices === 0 ? [] : [finalInvoiceNote(finalInvoices)]),
+      PAYMENT_DATES_NOTE,
       ...windowNotes(listed.headers, period, searched),
       NOT_COVERED_NOTE,
       ...(complete
@@ -471,7 +493,9 @@ function addUp(scan: PositionScan, parties: Parties, smallBusiness: boolean): Su
     const party = parties.of(header);
     const direction = header.direction === "expense" ? "expense" : "revenue";
     for (const { rate, net, tax } of groups) {
-      const target = u30TargetOf({ header, rate, tax, party, smallBusiness });
+      // A line of 0.00 (a free position, a text line) changes nothing, whatever its rate.
+      if (isZero(net) && isZero(tax)) continue;
+      const target = u30TargetOf({ header, rate, net, tax, party, smallBusiness });
       switch (target.kind) {
         case "taxed":
           addTo(line("000"), document, net, decimal(0));
@@ -581,13 +605,17 @@ async function loadParties(
   if (needed.length > 0) {
     try {
       const directory = await loadPartyDirectory(client, { ...options, cacheOwner });
-      known = directory.parties;
+      const checked = await withCompleteAddresses(client, needed, directory, cacheOwner, options);
+      known = checked.parties;
       // A list read in more than one page may miss a contact (D-146): it matters only when one of
       // the needed ones is missing.
       const missing = needed.some(
         ({ contact }) => contact?.id !== undefined && !known.has(contact.id),
       );
-      readable = !directory.countriesUnread && !(directory.coverage.contactsTruncated && missing);
+      readable =
+        checked.complete &&
+        !directory.countriesUnread &&
+        !(directory.coverage.contactsTruncated && missing);
     } catch (error) {
       if (!(error instanceof SevdeskError) || !isRefusal(error)) throw error;
       readable = false;
@@ -604,6 +632,45 @@ async function loadParties(
   };
 }
 
+/**
+ * The directory's contacts with the addresses of the suppliers that have no UID complete: when the
+ * address list came in more than one page or stopped at its cap, sevDesk may have skipped some
+ * (D-146), so theirs are read again, one request each. `complete` is false when a supplier's
+ * country stays open: too many to read again, or an address with a country that is not known.
+ */
+async function withCompleteAddresses(
+  client: SevdeskClient,
+  needed: readonly DocumentHeader[],
+  directory: PartyDirectory,
+  cacheOwner: object,
+  options: ReportRunOptions,
+): Promise<{ readonly parties: ReadonlyMap<number, PartyFacts>; readonly complete: boolean }> {
+  const parties = new Map(directory.parties);
+  const suppliers = new Map<number, PartyFacts>();
+  for (const { direction, contact, contactVatId } of needed) {
+    const facts = contact?.id === undefined ? undefined : parties.get(contact.id);
+    if (direction !== "expense" || contact?.id === undefined || facts === undefined) continue;
+    if (vatIdArea(contactVatId ?? facts.vatId) === undefined) suppliers.set(contact.id, facts);
+  }
+  let complete = true;
+  if (directory.coverage.addressesPaged || directory.coverage.addressesTruncated) {
+    const read = await rereadPartyAddresses(client, [...suppliers.keys()], directory, {
+      cacheOwner,
+      signal: options.signal,
+    });
+    for (const [id, facts] of suppliers) {
+      const own = read.get(id);
+      if (own?.complete !== true) complete = false;
+      if (own !== undefined) suppliers.set(id, { ...facts, ...own });
+    }
+  }
+  for (const [id, facts] of suppliers) {
+    parties.set(id, facts);
+    if (facts.countriesUnknown === true) complete = false;
+  }
+  return { parties, complete };
+}
+
 /** sevDesk refuses or breaks this one read; anything else would break the report as a whole. */
 function isRefusal(error: SevdeskError): boolean {
   return (
@@ -617,42 +684,45 @@ function isRefusal(error: SevdeskError): boolean {
 // Payments before the supply
 // ---------------------------------------------------------------------------------------------
 
-type AdvanceInvoices = NonNullable<U30Preview["coverage"]["advanceInvoices"]>;
+type PaidBeforeSupply = NonNullable<U30Preview["coverage"]["paidBeforeSupply"]>;
+
+/** Invoice type of a final invoice after advances (Schlussrechnung). */
+const FINAL_INVOICE_TYPE = "ER";
 
 /**
- * The taxable invoices whose VAT may be due in another period because money came in before the
- * supply (§ 19 Abs. 2 Z 1 lit. a UStG 1994), or `undefined` when there are none. The preview does
- * not compute them; it counts such an invoice at its supply date. For any type of invoice the
- * payment date tells; an advance invoice (type AR) is named in every period it counts or is paid
- * in, because its delivery date is often just the invoice date.
+ * The documents whose VAT may belong to another period because money moved before the supply (see
+ * `movesWithPayment`), or `undefined` when there are none. The preview does not compute them; it
+ * counts such a document at its supply date.
+ *
+ * sevDesk keeps one payment date per document, and none for a part payment (D-041): without one
+ * the document date is the earliest day money can have moved. An advance invoice (type AR) is
+ * named in every period it counts or is paid in, because its delivery date is often just the
+ * invoice date.
  */
-function advanceInvoicesOf(
+function paidBeforeSupplyOf(
   headers: readonly DocumentHeader[],
   inPeriod: ReadonlySet<DocumentHeader>,
   period: ReportPeriod,
-): AdvanceInvoices | undefined {
+  smallBusiness: boolean,
+): PaidBeforeSupply | undefined {
   let countedInPeriod = 0;
   let paidBeforeCounted = 0;
   let paidAfterCounted = 0;
   for (const header of headers) {
-    if (header.kind !== "invoice" || !isTaxableSale(header)) continue;
+    if (!movesWithPayment(header, smallBusiness)) continue;
     const advance = header.invoiceType === ADVANCE_INVOICE_TYPE;
     const paid = INVOICE_STATUSES_WITH_PAYMENT.has(header.statusCode);
+    const movedOn = paid ? paymentPoint(header) : undefined;
     if (inPeriod.has(header)) {
-      if (advance || (paid && header.payDate !== undefined && header.payDate < period.from)) {
-        countedInPeriod += 1;
-      }
+      if (advance || (movedOn !== undefined && movedOn < period.from)) countedInPeriod += 1;
       continue;
     }
     const point = u30TaxPoint(header);
-    if (point === undefined || !paid) continue;
-    // Without a payment date the invoice date is the earliest day money can have come in.
-    const paidOn = header.payDate ?? header.date;
+    if (point === undefined || movedOn === undefined || movedOn > period.to) continue;
     if (point > period.to) {
-      const known = header.payDate !== undefined;
-      if (paidOn === undefined || paidOn > period.to || (known && paidOn < period.from)) continue;
-      paidBeforeCounted += 1;
-    } else if (advance && paidOn !== undefined && paidOn >= period.from && paidOn <= period.to) {
+      // A known date before the period belongs to an earlier preview; an unknown one may be here.
+      if (header.payDate === undefined || movedOn >= period.from) paidBeforeCounted += 1;
+    } else if (advance && movedOn >= period.from) {
       paidAfterCounted += 1;
     }
   }
@@ -661,13 +731,20 @@ function advanceInvoicesOf(
     : { countedInPeriod, paidBeforeCounted, paidAfterCounted };
 }
 
-function advanceInvoiceNote(advances: AdvanceInvoices): string {
-  const { countedInPeriod, paidBeforeCounted, paidAfterCounted } = advances;
+/** The day the payment of `header` counts: for a purchase not before its invoice exists. */
+function paymentPoint(header: DocumentHeader): string | undefined {
+  const { payDate, date } = header;
+  if (payDate === undefined) return date;
+  return header.direction === "expense" && date !== undefined && date > payDate ? date : payDate;
+}
+
+function paidBeforeSupplyNote(prepaid: PaidBeforeSupply): string {
+  const { countedInPeriod, paidBeforeCounted, paidAfterCounted } = prepaid;
   const parts = [
     countedInPeriod === 0
       ? undefined
       : `${String(countedInPeriod)} in this period's lines at the supply date (if paid in an ` +
-        "earlier period, the VAT was due there)",
+        "earlier period, the VAT belonged there)",
     paidBeforeCounted === 0
       ? undefined
       : `${String(paidBeforeCounted)} paid by the end of this period but counted in a later one ` +
@@ -677,10 +754,18 @@ function advanceInvoiceNote(advances: AdvanceInvoices): string {
       : `${String(paidAfterCounted)} paid in this period but counted in an earlier one`,
   ].filter((part) => part !== undefined);
   return (
-    `${plural(countedInPeriod + paidBeforeCounted + paidAfterCounted, "taxable invoice")} with a ` +
-    "payment before the supply, or of type AR (advance invoice): that VAT is due when the payment " +
-    "is received (§ 19 Abs. 2 Z 1 lit. a UStG 1994), which this preview does not compute: " +
-    `${parts.join("; ")}. Check them by hand (coverage.advanceInvoices).`
+    `${plural(countedInPeriod + paidBeforeCounted + paidAfterCounted, "document")} with VAT paid ` +
+    "before the supply, or of type AR (advance invoice): VAT on sales is due when the payment is " +
+    "received (§ 19 Abs. 2 Z 1 lit. a UStG 1994), input VAT deductible once invoice and payment " +
+    "exist (§ 12 Abs. 1 Z 1 lit. b), which this preview does not compute: " +
+    `${parts.join("; ")}. Check them by hand (coverage.paidBeforeSupply).`
+  );
+}
+
+function finalInvoiceNote(count: number): string {
+  return (
+    `${plural(count, "final invoice")} (type ER) after advances: whether sevDesk's sums still hold ` +
+    "the advances is not known, so their VAT may be counted twice. Check them by hand."
   );
 }
 
@@ -694,11 +779,25 @@ const BASIS_NOTE =
   "§ 17 UStG 1994), usually with input VAT deductible only once paid; sevDesk's API does not tell " +
   "which applies. For them these figures belong to other periods.";
 
+/** Which regulation the figures follow: sevDesk tells only today's, not when it changed. */
+function regulationNote(smallBusiness: boolean): string {
+  return (
+    `The regulation set today (${smallBusiness ? "Kleinunternehmer" : "regular taxation"}) was ` +
+    "applied to the whole period. If it was another one then, these figures are wrong."
+  );
+}
+
+const PAYMENT_DATES_NOTE =
+  "Payments before the supply are found only as far as sevDesk's data goes: it keeps one payment " +
+  "date per document, so an earlier instalment is not seen, nor is a payment on a document dated " +
+  "outside the dates read.";
+
 const CAP_NOTE =
   "Reading stopped at a cap: the figures are incomplete. Use a shorter period (month or quarter).";
 
 const CONTACTS_NOTE =
-  "The contacts could not be read completely, so suppliers abroad and buyers' UIDs may be missing.";
+  "The contacts could not be read completely (or a supplier's country is not known), so suppliers " +
+  "abroad and buyers' UIDs may be missing.";
 
 const NOT_COVERED_NOTE =
   "Not covered: Eigenverbrauch (Kz 001), intra-community acquisitions (Kz 070 ff.), tax owed as " +

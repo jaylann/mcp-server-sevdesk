@@ -285,7 +285,7 @@ describe("u30Preview timing and classification (review 2026-12, round 2)", () =>
       { period: FEBRUARY, today: TODAY },
     );
 
-    expect(report.coverage.advanceInvoices).toEqual({
+    expect(report.coverage.paidBeforeSupply).toEqual({
       countedInPeriod: 0,
       paidBeforeCounted: 1,
       paidAfterCounted: 0,

@@ -5673,7 +5673,7 @@ transaction>], "objectToDelete": <the account>}, "responseCode": 200, "exception
   `sevdesk_account_info` reports it. The features that apply German tax law refuse an Austrian
   account with a `blocked` error before sending anything (`refuseAustrianAccount`, issue #10):
   `sevdesk_vat_summary`, `sevdesk_tax_rule_suggest`, the `vat` and `reverse_charge` audits, the
-  e-invoice preflight, every voucher write (as its first request), and sales drafts on Update 2.0 (on 1.0 see D-148); the e-invoice parse marks its voucher
+  e-invoice preflight, creating, changing, importing, recognizing and finalizing vouchers (as their first request), and sales drafts on Update 2.0 (on 1.0 see D-148); the e-invoice parse marks its voucher
   suggestion as blocking. `sevdesk_reference_lookup kind=receipt_guidance` turns the 500 into
   that refusal on an Austrian account. ReceiptGuidance rate words for 10, 13 and 20 % are
   mapped by analogy (`TEN`, `THIRTEEN`, `TWENTY`), not seen.

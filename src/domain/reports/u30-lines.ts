@@ -23,7 +23,7 @@
  *   foreign, or the recipient owes it). On a Kleinunternehmer account not deductible.
  * - `ss`: no VAT, no line. `eu`, `noteu`, `custom`: apart (the recipient's own tax is not booked).
  */
-import { compare, type Decimal, isZero } from "../money.js";
+import { add, compare, type Decimal, isZero, multiply, negate, subtract } from "../money.js";
 import { customerVatIdOf, type PartyFacts, vatIdArea } from "./audit/parties.js";
 import type { DocumentHeader } from "./positions-scan.js";
 import { sameRate } from "./ustva-boxes.js";
@@ -105,6 +105,7 @@ export type U30Target =
 export interface U30Position {
   readonly header: DocumentHeader;
   readonly rate: string;
+  readonly net: Decimal;
   readonly tax: Decimal;
   readonly party: Pick<PartyFacts, "vatId" | "countries">;
   readonly smallBusiness: boolean;
@@ -132,13 +133,36 @@ export function u30TargetOf(position: U30Position): U30Target {
       "4.9 % on a supply before 1 July 2026, when the rate did not exist yet. Check the document.",
     );
   }
-  return header.direction === "expense"
-    ? expenseTarget(position, taxType)
-    : revenueTarget(position, taxType);
+  const target =
+    header.direction === "expense"
+      ? expenseTarget(position, taxType)
+      : revenueTarget(position, taxType);
+  const taxed = target.kind === "taxed" || target.kind === "input_tax";
+  return taxed && !taxFitsRate(position)
+    ? apart(
+        `The VAT recorded at ${rate} % does not fit the rate, so one of the two is wrong or missing ` +
+          "in sevDesk. Check the document.",
+      )
+    : target;
 }
 
+/**
+ * Whether the tax of a position group is its net times its rate, but for rounding. The group can
+ * hold many positions, each rounded for itself, and a share of the document's discount: 5 cents and
+ * 1 % of the net are allowed, less than any two Austrian rates are apart.
+ */
+function taxFitsRate({ net, tax, rate }: U30Position): boolean {
+  const difference = subtract(tax, multiply(multiply(net, rate), "0.01"));
+  return compare(absolute(difference), add("0.05", multiply(absolute(net), "0.01"))) <= 0;
+}
+
+function absolute(value: Decimal): Decimal {
+  return compare(value, 0) < 0 ? negate(value) : value;
+}
+
+/** By the supply date, also for a credit note or cancellation (its tax point is its own date). */
 function beforeReducedRate(header: DocumentHeader): boolean {
-  const supply = taxPoint(header, "supply").date;
+  const supply = header.deliveryDateUntil ?? header.deliveryDate ?? header.date;
   return supply !== undefined && supply < REDUCED_RATE_FROM;
 }
 
@@ -275,15 +299,20 @@ function buyerProblem(vatId: string | undefined, kind: U30ZmKind): string | unde
   }
 }
 
-/** Where a supplier is, by UID first and else by its addresses; `unknown` without either. */
+/**
+ * Where a supplier is, by UID first and else by its addresses; `unknown` without either, and with
+ * addresses both in Austria and abroad.
+ */
 export function supplierPlace(
   party: Pick<PartyFacts, "vatId" | "countries">,
 ): "austria" | "abroad" | "unknown" {
   if (vatIdArea(party.vatId) !== undefined) {
     return party.vatId?.startsWith("AT") === true ? "austria" : "abroad";
   }
-  if (party.countries.length === 0) return "unknown";
-  return party.countries.includes("AT") ? "austria" : "abroad";
+  const inAustria = party.countries.includes("AT");
+  const abroad = party.countries.some((country) => country !== "AT");
+  if (inAustria === abroad) return "unknown";
+  return inAustria ? "austria" : "abroad";
 }
 
 /**
@@ -294,7 +323,8 @@ export function supplierPlace(
  *   the one after the supply);
  * - `custom` revenue: the month of supply; U 13a says a later invoice changes nothing for
  *   services;
- * - expenses: once both the supply and the invoice exist (§ 12 Abs. 1 Z 1);
+ * - expenses: once both the supply and the invoice exist (§ 12 Abs. 1 Z 1 lit. a; one paid before
+ *   the supply is deductible earlier, lit. b, see {@link movesWithPayment});
  * - credit notes that reduce revenue and cancellations: the document date.
  */
 export function u30TaxPoint(header: DocumentHeader): string | undefined {
@@ -313,10 +343,14 @@ export function u30TaxPoint(header: DocumentHeader): string | undefined {
   return header.date < latest ? header.date : latest;
 }
 
-/** Whether `header` is a taxable sale whose VAT falls due earlier when it is paid in advance. */
-export function isTaxableSale(header: DocumentHeader): boolean {
-  if (header.direction === "expense" || header.legacyTaxType !== "default") return false;
-  if (isCorrection(header)) return false;
+/**
+ * Whether the period of `header` changes when it is paid before the supply: a sale with VAT (due
+ * when the money comes in, § 19 Abs. 2 Z 1 lit. a UStG 1994) or a purchase with deductible VAT
+ * (deductible once invoice and payment exist, § 12 Abs. 1 Z 1 lit. b).
+ */
+export function movesWithPayment(header: DocumentHeader, smallBusiness: boolean): boolean {
+  if (header.legacyTaxType !== "default" || isCorrection(header)) return false;
+  if (header.direction === "expense" && smallBusiness) return false;
   const tax = header.eur?.tax ?? header.taxInCurrency;
-  return tax === undefined || compare(tax, 0) !== 0;
+  return tax === undefined || !isZero(tax);
 }

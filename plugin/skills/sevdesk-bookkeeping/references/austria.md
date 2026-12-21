@@ -23,7 +23,8 @@ what works on an Austrian account and what to keep in mind.
 
   On a Kleinunternehmer account the default is 11, and 21, 2 and 17 stay allowed (reverse
   charge applies to them too); 1 and 3 are refused. An underachievement credit note without
-  `taxRuleId` keeps the tax type and the tax text of the invoice it reduces; one for an invoice
+  `taxRuleId` keeps the tax type and the tax text of the invoice it reduces, and a rule of another
+  tax type is refused; one for an invoice
   from before a change between regular taxation and Kleinunternehmer is refused (sevDesk web app
   or tax adviser). Other rules (§ 13b, OSS, …), other countries' rates, 19 % (Jungholz and
   Mittelberg only), provision credit notes and Austrian accounts on Update 2.0 are refused.
@@ -37,8 +38,8 @@ what works on an Austrian account and what to keep in mind.
   [below](#vat-pre-check-u-30).
 - **Refused** (German law): `sevdesk_vat_summary` (UStVA), the `vat` and `reverse_charge`
   audits, `sevdesk_tax_rule_suggest`, the e-invoice preflight (XRechnung/ZUGFeRD), sevDesk's
-  receipt guidance and recognition, and every voucher write. Record vouchers (Belege) in the
-  sevDesk web app.
+  receipt guidance, and creating, changing, importing, recognizing and finalizing vouchers
+  (Belege). Record vouchers in the sevDesk web app.
 
 ## VAT pre-check (U 30)
 
@@ -56,13 +57,15 @@ second month after the period; the ZM is due at the end of the month after it.
      (goods to EU businesses), 016 (Kleinunternehmer), 060 (input VAT).
    - Month: a sale counts in the month of supply, one month later at most when the invoice is
      written after it. Services to EU businesses stay in the month of supply; they go into the ZM
-     only, not into Kz 000 or 021. Input VAT counts once supply and invoice exist.
-   - Kz 095 (Zahllast) is given only when nothing is open. Work through `apart` and the notes with
+     only, not into Kz 000 or 021. Input VAT counts once supply and invoice exist
+     (or invoice and payment, when paid before the supply).
+   - Kz 095 (Zahllast) is withheld when the preview finds something open. It cannot find
+     everything (earlier instalments, a regulation that changed since): read the notes to the user. Work through `apart` and the notes with
      the user: exports or services abroad (`noteu`), 19 % and other rates, buyers without an EU
-     UID, suppliers abroad, reverse charge received, payments before the supply, credit notes
-     without a booking category.
-   - `coverage.suppliersUnidentified`: these suppliers have no UID or address in sevDesk and were
-     taken as Austrian. Check them, foreign VAT is not deductible here.
+     UID, suppliers abroad, reverse charge received, payments before the supply, final
+     invoices after advances, credit notes without a booking category, VAT that does not fit its rate.
+   - `coverage.suppliersUnidentified`: for these suppliers neither UID nor address says where they
+     are; they were taken as Austrian. Check them, foreign VAT is not deductible here.
 4. `sevdesk_records_audit` with `check: duplicates` and `check: recurring_gaps` work; `vat` and
    `reverse_charge` are refused.
 
