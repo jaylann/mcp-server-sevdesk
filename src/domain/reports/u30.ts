@@ -71,6 +71,8 @@ import {
   AUSTRIAN_RATES,
   movesWithPayment,
   supplierPlace,
+  supplyDate,
+  taxTolerance,
   U30_LINE_ORDER,
   U30_LINES,
   U30_RATE_LINE_KEYS,
@@ -249,7 +251,10 @@ export const u30PreviewSchema = z.object({
     finalInvoices: z
       .number()
       .int()
-      .describe("Final invoices (type ER) in the period; they may repeat the VAT of advances."),
+      .describe(
+        "Final invoices (type ER) in the period, and invoices to a customer with an advance " +
+          "invoice: they may repeat the amounts of the advances.",
+      ),
   }),
   inputTaxNotDeductible: moneySchema
     .optional()
@@ -329,10 +334,8 @@ export async function u30Preview(
 
   const smallBusiness = params.smallBusiness === true;
   const prepaid = paidBeforeSupplyOf(listed.headers, new Set(inPeriod), period, smallBusiness);
-  const finalInvoices = inPeriod.filter(
-    (header) =>
-      header.invoiceType === FINAL_INVOICE_TYPE && movesWithPayment(header, smallBusiness),
-  ).length;
+  const finals = finalInvoicesOf(listed.headers, inPeriod);
+  const finalWithTax = finals.some((header) => movesWithPayment(header, smallBusiness));
   const incomplete = scan.documents.filter((document) => !document.positionsComplete);
   const capped = listed.truncated || (scan.notRead > 0 && !scan.timedOut);
   const pagedNote = pagedRangesNote(listed);
@@ -350,7 +353,7 @@ export async function u30Preview(
     scan.unconvertible.length === 0 &&
     listed.excluded.unknown_direction === 0 &&
     prepaid === undefined &&
-    finalInvoices === 0 &&
+    !finalWithTax &&
     contradiction === undefined;
   const outputTax = U30_RATE_LINE_KEYS.reduce(
     (sum, key) => add(sum, sums.lines.get(key)?.tax ?? decimal(0)),
@@ -400,7 +403,7 @@ export async function u30Preview(
       unconvertibleCount: scan.unconvertible.length,
       suppliersUnidentified: sums.unidentified.size,
       ...(prepaid === undefined ? {} : { paidBeforeSupply: prepaid }),
-      finalInvoices,
+      finalInvoices: finals.length,
     },
     ...(isZero(sums.notDeductible) ? {} : { inputTaxNotDeductible: eur(sums.notDeductible) }),
     notes: [
@@ -420,7 +423,7 @@ export async function u30Preview(
       ...documentNotes(sums, scan, listed.excluded.unknown_direction),
       ...(contradiction === undefined ? [] : [contradiction]),
       ...(prepaid === undefined ? [] : [paidBeforeSupplyNote(prepaid)]),
-      ...(finalInvoices === 0 ? [] : [finalInvoiceNote(finalInvoices)]),
+      ...(finals.length === 0 ? [] : [finalInvoiceNote(finals.length)]),
       PAYMENT_DATES_NOTE,
       ...windowNotes(listed.headers, period, searched),
       NOT_COVERED_NOTE,
@@ -488,14 +491,23 @@ function addUp(scan: PositionScan, parties: Parties, smallBusiness: boolean): Su
     corrections: new Set(),
   };
   const line = (key: U30LineKey) => entryOf(sums.lines, key, emptyAccumulator);
-  for (const { header, groups } of scan.documents) {
+  for (const scanned of scan.documents) {
+    const { header, groups } = scanned;
     const document = headerKey(header);
     const party = parties.of(header);
     const direction = header.direction === "expense" ? "expense" : "revenue";
     for (const { rate, net, tax } of groups) {
       // A line of 0.00 (a free position, a text line) changes nothing, whatever its rate.
       if (isZero(net) && isZero(tax)) continue;
-      const target = u30TargetOf({ header, rate, net, tax, party, smallBusiness });
+      const target = u30TargetOf({
+        header,
+        rate,
+        net,
+        tax,
+        party,
+        smallBusiness,
+        tolerance: taxTolerance(scanned, net),
+      });
       switch (target.kind) {
         case "taxed":
           addTo(line("000"), document, net, decimal(0));
@@ -713,6 +725,11 @@ function paidBeforeSupplyOf(
     const advance = header.invoiceType === ADVANCE_INVOICE_TYPE;
     const paid = INVOICE_STATUSES_WITH_PAYMENT.has(header.statusCode);
     const movedOn = paid ? paymentPoint(header) : undefined;
+    const supplied = supplyDate(header);
+    // Paid on or after the supply (and perhaps invoiced later): the supply date decides, as usual.
+    if (!advance && (movedOn === undefined || supplied === undefined || movedOn >= supplied)) {
+      continue;
+    }
     if (inPeriod.has(header)) {
       if (advance || (movedOn !== undefined && movedOn < period.from)) countedInPeriod += 1;
       continue;
@@ -762,10 +779,32 @@ function paidBeforeSupplyNote(prepaid: PaidBeforeSupply): string {
   );
 }
 
+/**
+ * The invoices of the period that may settle earlier advances: type ER, and an ordinary invoice to
+ * a customer who also has an advance invoice, since sevDesk may give the final one either type
+ * (`derived-documents.ts`).
+ */
+function finalInvoicesOf(
+  headers: readonly DocumentHeader[],
+  inPeriod: readonly DocumentHeader[],
+): DocumentHeader[] {
+  const withAdvance = new Set(
+    headers
+      .filter((header) => header.invoiceType === ADVANCE_INVOICE_TYPE)
+      .map((header) => header.contact?.id),
+  );
+  return inPeriod.filter(
+    ({ invoiceType, contact }) =>
+      invoiceType === FINAL_INVOICE_TYPE ||
+      (invoiceType === "RE" && contact?.id !== undefined && withAdvance.has(contact.id)),
+  );
+}
+
 function finalInvoiceNote(count: number): string {
   return (
-    `${plural(count, "final invoice")} (type ER) after advances: whether sevDesk's sums still hold ` +
-    "the advances is not known, so their VAT may be counted twice. Check them by hand."
+    `${plural(count, "possible final invoice")} after advances (type ER, or to a customer with an ` +
+    "advance invoice): whether sevDesk's sums still hold the advances is not known, so amounts " +
+    "may be counted twice here and in the ZM. Check them by hand."
   );
 }
 
@@ -796,8 +835,9 @@ const CAP_NOTE =
   "Reading stopped at a cap: the figures are incomplete. Use a shorter period (month or quarter).";
 
 const CONTACTS_NOTE =
-  "The contacts could not be read completely (or a supplier's country is not known), so suppliers " +
-  "abroad and buyers' UIDs may be missing.";
+  "The contacts could not be read completely, or a supplier's country is not known, so suppliers " +
+  "abroad and buyers' UIDs may be missing. A shorter period, or UIDs on the suppliers' contacts, " +
+  "helps.";
 
 const NOT_COVERED_NOTE =
   "Not covered: Eigenverbrauch (Kz 001), intra-community acquisitions (Kz 070 ff.), tax owed as " +
@@ -883,8 +923,8 @@ function documentNotes(sums: Sums, scan: PositionScan, unknownDirection: number)
     ...(sums.unidentified.size === 0
       ? []
       : [
-          `The supplier of ${plural(sums.unidentified.size, "expense document")} has no UID or ` +
-            "address in sevDesk and was taken as Austrian. For a supplier abroad the VAT is not " +
+          `The supplier of ${plural(sums.unidentified.size, "expense document")} has no UID in ` +
+            "sevDesk and no address that says where it is, and was taken as Austrian. For a supplier abroad the VAT is not " +
             "deductible here, or you owe it as recipient.",
         ]),
     ...(zmKinds.has("S")

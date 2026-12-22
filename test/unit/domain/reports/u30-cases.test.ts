@@ -566,7 +566,7 @@ describe("suppliers and buyers the account does not know", () => {
     });
     const { kz095, notes } = await preview([purchase], { before: [forbidden("/Contact")] });
     expect(kz095).toBeUndefined();
-    expect(notes).toContain("contacts could not be read");
+    expect(notes).toContain("contacts could not be read completely");
   });
 
   it("looks a buyer up when the invoice does not embed it, once for all documents", async () => {
@@ -621,6 +621,19 @@ describe("money that moved before the supply, seen from every month (review of 2
     expect(await kz095(purchase, 4, true)).toBe("0.00");
   });
 
+  it("does not flag a sale paid on or after the supply and invoiced a month later", async () => {
+    for (const kind of ["invoice", "revenue_voucher"] as const) {
+      for (const [delivery, date, payDate] of [
+        ["2026-03-28", "2026-04-05", "2026-03-28"],
+        ["2026-03-10", "2026-04-02", "2026-03-20"],
+      ] as const) {
+        const doc: DocSpec = { kind, delivery, date, payDate, rate: "20", status: "1000" };
+        expect(await kz095(doc, 3), kind).toBe("0.00");
+        expect(await kz095(doc, 4), kind).toBe("20.00");
+      }
+    }
+  });
+
   it("does not flag an ordinary purchase or sale paid in or after its month", async () => {
     for (const kind of ["invoice", "expense_voucher"] as const) {
       const doc: DocSpec = {
@@ -646,6 +659,40 @@ describe("money that moved before the supply, seen from every month (review of 2
     expect(estimate).toBeUndefined();
     expect(notes).toContain("final invoice");
   });
+
+  it("names a final invoice without VAT too, for the ZM, but keeps Kz 095", async () => {
+    const {
+      kz095: estimate,
+      notes,
+      report,
+    } = await preview([
+      {
+        date: MARCH,
+        rate: "0",
+        taxType: "custom",
+        vatNumber: "DE123456789",
+        extra: { invoiceType: "ER" },
+      },
+    ]);
+    expect(report.coverage.finalInvoices).toBe(1);
+    expect(notes).toContain("ZM");
+    expect(estimate).toBe("0.00");
+  });
+
+  it("takes an invoice to a customer with an advance invoice for a possible final one", async () => {
+    const advance: DocSpec = {
+      date: "2026-01-20",
+      rate: "20",
+      net: "400",
+      status: "1000",
+      payDate: "2026-01-25",
+      contactId: 1001,
+      extra: { invoiceType: "AR" },
+    };
+    const final: DocSpec = { date: MARCH, rate: "20", net: "1000", contactId: 1001 };
+    expect((await preview([advance, final])).kz095).toBeUndefined();
+    expect((await preview([advance, { ...final, contactId: 1002 }])).kz095).toBe("200.00");
+  });
 });
 
 describe("amounts that do not fit together", () => {
@@ -663,10 +710,43 @@ describe("amounts that do not fit together", () => {
     const result = await preview([
       { date: MARCH, rate: "20", net: "0.02", tax: "0.01" },
       { date: MARCH, rate: "20", net: "33.33", tax: "6.67" },
-      { date: MARCH, rate: "10", net: "999.99", tax: "100.03" },
+      { date: MARCH, rate: "10", net: "999.99", tax: "100.00" },
     ]);
     expect(result.reasons).toBe("");
-    expect(result.kz095).toBe("106.71");
+    expect(result.kz095).toBe("106.68");
+  });
+
+  it("measures the tax by the number of positions, not by the size of the amount", async () => {
+    const wrong = await preview([{ date: MARCH, rate: "20", net: "100000", tax: "19000" }]);
+    expect(wrong.reasons).toContain("does not fit the rate");
+    const close = await preview([{ kind: "expense_voucher", date: MARCH, rate: "20", tax: "21" }]);
+    expect(close.reasons).toContain("does not fit the rate");
+    for (const [count, net, tax] of [
+      [50, "0.12", "0.02"],
+      [200, "0.03", "0.01"],
+    ] as const) {
+      const many = await preview([
+        {
+          date: MARCH,
+          rate: "20",
+          net: String(Math.round(count * Number(net) * 100) / 100),
+          tax: String(Math.round(count * Number(tax) * 100) / 100),
+          positions: Array.from({ length: count }, () => ({ rate: "20", net, tax })),
+        },
+      ]);
+      expect(many.reasons).toBe("");
+      expect(many.kz095).toBeDefined();
+    }
+  });
+
+  it("leaves a Kleinunternehmer's expense tax alone, which is not deductible anyway", async () => {
+    const result = await preview(
+      [{ kind: "expense_voucher", date: MARCH, rate: "20", tax: "50" }],
+      {
+        smallBusiness: true,
+      },
+    );
+    expect(result.kz095).toBe("0.00");
   });
 
   it("ignores lines of 0.00, whatever their rate or tax type", async () => {
@@ -718,7 +798,7 @@ describe("what the account data leaves open", () => {
       parties: [supplier({ country: "AT" }), { ...supplier({ country: "DE" }) }],
     });
     expect(report.coverage.suppliersUnidentified).toBe(1);
-    expect(notes).toContain("taken as Austrian");
+    expect(notes).toContain("no address that says where it is");
   });
 
   it("withholds Kz 095 when a supplier's country cannot be resolved", async () => {
@@ -742,7 +822,7 @@ describe("what the account data leaves open", () => {
       before: [unresolved],
     });
     expect(kz095).toBeUndefined();
-    expect(notes).toContain("contacts could not be read");
+    expect(notes).toContain("contacts could not be read completely");
   });
 
   it("reads a supplier's addresses again when the address list came in pages", async () => {

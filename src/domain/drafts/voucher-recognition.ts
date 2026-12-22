@@ -172,7 +172,10 @@ export async function prepareVoucherRecognition(
     sha256: args.fileSha256,
   });
   // The first request: no other advice helps on an account whose vouchers are not written.
-  await refuseAustrianVouchers(client, options);
+  // Nothing later asks again before the upload, so a failed read gets a second try.
+  if ((await refuseAustrianVouchers(client, options)) === undefined) {
+    await refuseAustrianVouchers(client, options);
+  }
   await assertUpdate2(client, options.signal, options.cacheOwner);
   const sameFile = await scanSameFile(client, receiptSha256(file), options.signal);
   const matches = sameFileMatches(sameFile);

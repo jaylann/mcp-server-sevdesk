@@ -25,8 +25,8 @@ the tool list, the setting is off: tell the user which one, do not work around i
 
 ## File a receipt (Beleg erfassen)
 
-Not on an Austrian account: voucher tools are refused there, record the receipt in the sevDesk web
-app.
+Not on an Austrian account: creating, importing and finalizing vouchers is refused there, so record
+the receipt in the sevDesk web app.
 
 Tiers: `write` (draft); `commit` to finalize or book the payment. Receipt file: `SEVDESK_FILE_DIRS`,
 or an https link to a host in `SEVDESK_FILE_URL_HOSTS`.

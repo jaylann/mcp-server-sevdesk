@@ -67,6 +67,15 @@ const BOTH: readonly TaxRegime[] = ["regular", "small_business"];
 /** The 1.0 tax types written on Austrian accounts; `custom` carries the reverse-charge tax set. */
 type AustrianTaxType = "default" | "eu" | "noteu" | "ss" | "custom";
 
+/** The rule to name for each tax type (`noteu` is also rule 2, export). */
+const RULE_BY_TAX_TYPE: Readonly<Record<AustrianTaxType, string>> = {
+  default: "1",
+  eu: "3",
+  noteu: "2 or 17",
+  ss: "11",
+  custom: "21",
+};
+
 /** The rule written for reverse charge to EU business customers. */
 const AUSTRIAN_REVERSE_CHARGE_RULE_ID = 21;
 
@@ -172,14 +181,17 @@ function otherRegulationText(label: string): string {
   );
 }
 
+/** The hint for the one Austrian rate that is not written, "" for any other. */
+const enclaveRateHint: RateHint = (rule, rate) =>
+  rule.id === DEFAULT_TAX_RULE_ID && compare(rate, 19) === 0
+    ? " 19 % applies in Jungholz and Mittelberg only and is not written by this server: create " +
+      "such a document in the sevDesk web app."
+    : "";
+
 /** What to add to a rate refusal on an Austrian account (see `RateHint`). */
 const austrianRateHint: RateHint = (rule, rate, regime) => {
-  if (rule.id === DEFAULT_TAX_RULE_ID && compare(rate, 19) === 0) {
-    return (
-      " 19 % applies in Jungholz and Mittelberg only and is not written by this server: create " +
-      "such a document in the sevDesk web app."
-    );
-  }
+  const enclave = enclaveRateHint(rule, rate, regime);
+  if (enclave !== "") return enclave;
   if (rule.id === DEFAULT_TAX_RULE_ID || compare(rate, 0) <= 0) return "";
   return regime === "small_business"
     ? " This Austrian sevDesk account uses the Kleinunternehmer exemption (§ 6 Abs. 1 Z 27 UStG " +
@@ -515,13 +527,22 @@ async function checkedSource(
       ? undefined
       : austrianRule(call.taxRuleId, call.scope.documents).legacyTaxType;
   if (named !== undefined && named !== issued.rule.legacyTaxType) {
-    throw refusal(
-      `A credit note must keep the tax type of the invoice it reduces: ${source.label} has ` +
-        `${issued.rule.legacyTaxType ?? "none"}, tax rule ${String(call.taxRuleId)} is written as ` +
-        `${named}. Leave taxRuleId out.`,
+    throw otherTaxType(
+      source,
+      issued.rule,
+      `tax rule ${String(call.taxRuleId)} is written as ${named}`,
     );
   }
   return issued;
+}
+
+/** The refusal of a tax type the source invoice does not have; names the rule that matches. */
+function otherTaxType(source: SourceTax, issued: TaxRule, problem: string): SevdeskError {
+  const taxType = issued.legacyTaxType as AustrianTaxType;
+  return refusal(
+    `A credit note must keep the tax type of the invoice it reduces: ${source.label} has ` +
+      `${taxType}, but ${problem}. Pass taxRuleId ${RULE_BY_TAX_TYPE[taxType]}.`,
+  );
 }
 
 /** A stored text, or `undefined` when it is blank. */
@@ -555,15 +576,27 @@ export async function resolveAustrianUpdate(
   const { regime, scope, signal } = call;
   if (call.taxRuleId === undefined) {
     if (stored === undefined || (isCustom(stored) && !needed)) return { rule: undefined };
-    return (await storedTax(client, stored, signal)) ?? { rule: undefined };
+    const kept = await storedTax(client, stored, signal);
+    const issued =
+      kept === undefined || source === undefined
+        ? undefined
+        : await storedTax(client, source, signal);
+    if (
+      source !== undefined &&
+      issued !== undefined &&
+      issued.rule.legacyTaxType !== kept?.rule.legacyTaxType
+    ) {
+      throw otherTaxType(source, issued.rule, "the draft has another one");
+    }
+    return kept ?? { rule: undefined };
   }
   const rule = austrianRule(call.taxRuleId, scope.documents);
-  if (source !== undefined) await checkedSource(client, call, source);
+  const issued = source === undefined ? undefined : await checkedSource(client, call, source);
   checkTaxRuleRegime(rule, regime, scope, austrianRegimeMessage);
   return {
     rule,
     taxSet: needsTaxSet(rule)
-      ? await reverseChargeTaxSet(client, setToKeep(stored), signal)
+      ? (issued?.taxSet ?? (await reverseChargeTaxSet(client, setToKeep(stored), signal)))
       : undefined,
   };
 }
@@ -583,7 +616,7 @@ export function austrianRates(
     positions,
     limit,
     regime,
-    limit === undefined ? austrianRateHint : () => "",
+    limit === undefined ? austrianRateHint : enclaveRateHint,
   );
 }
 

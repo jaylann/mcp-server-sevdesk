@@ -252,6 +252,46 @@ describe("a credit note against its source invoice (review of 2026-12-22)", () =
     }
   });
 
+  it("takes the invoice's tax set on an update, not the draft's or the account's", async () => {
+    const twoSets = taxSetsRoute({ id: "7001", taxRate: "0" }, { id: "7009", taxRate: "0" });
+    const source = { taxType: "custom", taxSet: { id: "7009", objectName: "TaxSet" } };
+    for (const note of [{ taxType: "default" }, custom]) {
+      const { prepared } = await plan(
+        creditNoteUpdateDraftTool,
+        { id: CREDIT_NOTE_ID, taxRuleId: 21 },
+        austrian(creditNoteUpdateRoutes, twoSets, ...stored(note, source, "0")),
+      );
+      expect(creditOf(prepared)).toMatchObject({ taxType: "custom", taxSet: { id: 7009 } });
+    }
+  });
+
+  it("names the rule that matches when the draft's tax type is not the invoice's", async () => {
+    const routes = austrian(creditNoteUpdateRoutes, ...stored({ taxType: "default" }, custom, "0"));
+    for (const args of [{ taxRuleId: 1 }, { positions: [{ ...position, taxRate: 0 }] }]) {
+      const { error } = await refused(
+        creditNoteUpdateDraftTool,
+        { id: CREDIT_NOTE_ID, ...args },
+        routes,
+      );
+      expect(error.message).toContain("Pass taxRuleId 21.");
+    }
+    const { prepared } = await plan(
+      creditNoteUpdateDraftTool,
+      { id: CREDIT_NOTE_ID, taxRuleId: 21 },
+      routes,
+    );
+    expect(creditOf(prepared)).toMatchObject({ taxType: "custom" });
+  });
+
+  it("still points a 19 % invoice to the web app", async () => {
+    const { error } = await refused(
+      creditNoteCreateDraftTool,
+      credit(),
+      austrian(creditNoteCreateRoutes, ...sourceInvoiceRoutes({ taxType: "default" }, "19")),
+    );
+    expect(error.message).toContain("sevDesk web app");
+  });
+
   it("does not suggest a rule for a rate the invoice does not have", async () => {
     const { error } = await refused(
       creditNoteCreateDraftTool,

@@ -25,7 +25,7 @@
  */
 import { add, compare, type Decimal, isZero, multiply, negate, subtract } from "../money.js";
 import { customerVatIdOf, type PartyFacts, vatIdArea } from "./audit/parties.js";
-import type { DocumentHeader } from "./positions-scan.js";
+import type { DocumentHeader, ScannedDocument } from "./positions-scan.js";
 import { sameRate } from "./ustva-boxes.js";
 import { isCorrection, lastDayOfNextMonth, taxPoint } from "./vat.js";
 
@@ -109,6 +109,11 @@ export interface U30Position {
   readonly tax: Decimal;
   readonly party: Pick<PartyFacts, "vatId" | "countries">;
   readonly smallBusiness: boolean;
+  /**
+   * How far the tax may be from net × rate; `undefined` when it cannot be judged (the rate was
+   * derived from the tax). See {@link taxTolerance}.
+   */
+  readonly tolerance: Decimal | undefined;
 }
 
 function apart(reason: string): U30Target {
@@ -137,7 +142,8 @@ export function u30TargetOf(position: U30Position): U30Target {
     header.direction === "expense"
       ? expenseTarget(position, taxType)
       : revenueTarget(position, taxType);
-  const taxed = target.kind === "taxed" || target.kind === "input_tax";
+  // A Kleinunternehmer's expense tax is on no line, so its amount does not matter.
+  const taxed = target.kind === "taxed" || (target.kind === "input_tax" && !position.smallBusiness);
   return taxed && !taxFitsRate(position)
     ? apart(
         `The VAT recorded at ${rate} % does not fit the rate, so one of the two is wrong or missing ` +
@@ -146,23 +152,33 @@ export function u30TargetOf(position: U30Position): U30Target {
     : target;
 }
 
-/**
- * Whether the tax of a position group is its net times its rate, but for rounding. The group can
- * hold many positions, each rounded for itself, and a share of the document's discount: 5 cents and
- * 1 % of the net are allowed, less than any two Austrian rates are apart.
- */
-function taxFitsRate({ net, tax, rate }: U30Position): boolean {
+/** Whether the tax of a position group is its net times its rate, but for rounding. */
+function taxFitsRate({ net, tax, rate, tolerance }: U30Position): boolean {
+  if (tolerance === undefined) return true;
   const difference = subtract(tax, multiply(multiply(net, rate), "0.01"));
-  return compare(absolute(difference), add("0.05", multiply(absolute(net), "0.01"))) <= 0;
+  return compare(absolute(difference), tolerance) <= 0;
+}
+
+/**
+ * How far the tax of one of the document's position groups may be from net × rate: 2 cents and one
+ * per position, since each position's net and tax are rounded for themselves. When the document's
+ * totals were split over its groups (a discount, foreign currency), also 1 % of the net.
+ */
+export function taxTolerance(
+  document: Pick<ScannedDocument, "adjusted" | "derivedRate" | "positionCount">,
+  net: Decimal,
+): Decimal | undefined {
+  if (document.derivedRate) return undefined;
+  const rounding = add("0.02", multiply(document.positionCount ?? 0, "0.01"));
+  return document.adjusted ? add(rounding, multiply(absolute(net), "0.01")) : rounding;
 }
 
 function absolute(value: Decimal): Decimal {
   return compare(value, 0) < 0 ? negate(value) : value;
 }
 
-/** By the supply date, also for a credit note or cancellation (its tax point is its own date). */
 function beforeReducedRate(header: DocumentHeader): boolean {
-  const supply = header.deliveryDateUntil ?? header.deliveryDate ?? header.date;
+  const supply = supplyDate(header);
   return supply !== undefined && supply < REDUCED_RATE_FROM;
 }
 
@@ -313,6 +329,11 @@ export function supplierPlace(
   const abroad = party.countries.some((country) => country !== "AT");
   if (inAustria === abroad) return "unknown";
   return inAustria ? "austria" : "abroad";
+}
+
+/** The day of the supply (the end of a service period), else the document date. */
+export function supplyDate(header: DocumentHeader): string | undefined {
+  return header.deliveryDateUntil ?? header.deliveryDate ?? header.date;
 }
 
 /**

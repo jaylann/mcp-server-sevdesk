@@ -670,6 +670,8 @@ export interface ScannedDocument {
   readonly adjusted: boolean;
   /** True when the document had no positions and the rate was derived from its totals. */
   readonly derivedRate: boolean;
+  /** How many positions were read: each one's tax is rounded for itself. */
+  readonly positionCount?: number | undefined;
 }
 
 export interface PositionScan {
@@ -913,6 +915,7 @@ function toScannedDocument(
     positionsComplete: complete,
     adjusted: !exact && !derivedRate,
     derivedRate,
+    positionCount: positions.length,
   };
 }
 

@@ -179,8 +179,9 @@ function accountNotes(
     version === "2.0"
       ? "Update 2.0 account: documents take a tax rule id (taxRuleId, see " +
         "sevdesk_reference_lookup kind=tax_rules), positions an accountDatev."
-      : "Bookkeeping system 1.0: documents use taxType (default, eu, noteu, ss) instead of " +
-        "taxRule.",
+      : `Bookkeeping system 1.0: documents use taxType (default, eu, noteu, ss${
+          country === "AT" ? ", custom" : ""
+        }) instead of taxRule.`,
     ...(country === "AT" ? austrianNotes(version, regime) : [REGIME_NOTES[regime]]),
   ];
   if (allowedTiers.length === 1) {
