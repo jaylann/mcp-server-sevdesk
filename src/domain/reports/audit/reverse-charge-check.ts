@@ -28,7 +28,12 @@
  */
 import { z } from "zod";
 
-import { loadAccountSettings, type TaxRegime, taxRegimeOf } from "../../account-settings.js";
+import {
+  loadAccountSettings,
+  refuseAustrianAccount,
+  type TaxRegime,
+  taxRegimeOf,
+} from "../../account-settings.js";
 import { moneySchema } from "../../common.js";
 import { add, type Decimal, decimal } from "../../money.js";
 import {
@@ -214,6 +219,7 @@ async function runReverseChargeCheck(
     cacheOwner: context.cacheOwner,
     signal: options.signal,
   });
+  refuseAustrianAccount(settings, "The reverse_charge audit (§13b UStG)");
   const regime = taxRegimeOf(settings);
   const listed = await listDocumentHeaders(
     client,

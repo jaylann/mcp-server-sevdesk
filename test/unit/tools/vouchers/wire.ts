@@ -40,8 +40,8 @@ export function fixtureReply(path: string): FakeReply {
 /** The reads of a create with supplier contact 1001, in the order `prepare` makes them. */
 export function createReads(): FakeReply[] {
   return [
-    fixtureReply("meta/bookkeeping-system-version.json"),
     fixtureReply("drafts/sev-client.json"),
+    fixtureReply("meta/bookkeeping-system-version.json"),
     fixtureReply("recorded/2026-11-07/meta/receipt-guidance-all.json"),
     fixtureReply("recorded/2026-11-07/meta/account-datev.json"),
     fixtureReply("contacts/contact-1001.json"),

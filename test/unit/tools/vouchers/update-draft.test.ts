@@ -349,7 +349,7 @@ describe("sevdesk_voucher_update_draft", () => {
         prepareWrite(
           tool,
           { id: 9999, number: "X" },
-          new FakeSevdeskClient([missingVoucherRoute(9999)]),
+          new FakeSevdeskClient([regularRoute, missingVoucherRoute(9999)]),
         ),
       ),
     ).toBe(
@@ -384,12 +384,46 @@ describe("sevdesk_voucher_update_draft", () => {
     ).toBe("Voucher 2101 has no Update 2.0 tax rule this server knows. Pass taxRuleId to set one.");
   });
 
+  it("refuses an Austrian 1.0 account as Austrian, without advice to move to Update 2.0", async () => {
+    const fake = client(
+      draftRow(),
+      [positionRow()],
+      [
+        version1Route,
+        { path: "/SevClient", response: { fixture: "meta/sev-client-austria.json" } },
+      ],
+    );
+    const error = (await prepareWrite(tool, { id: 2101, number: "X" }, fake).catch(
+      (caught: unknown) => caught,
+    )) as SevdeskError;
+    expect(error).toBeInstanceOf(SevdeskError);
+    expect(error.kind).toBe("blocked");
+    expect(error.message).not.toContain("move the account to Update 2.0");
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("a settings read that fails does not hide what is wrong with the voucher", async () => {
+    const slow = {
+      path: "/SevClient",
+      response: { error: new SevdeskError({ kind: "timeout", message: "sevDesk took too long." }) },
+    };
+    expect(
+      await refusal(
+        prepareWrite(
+          tool,
+          { id: 9999, number: "X" },
+          new FakeSevdeskClient([slow, missingVoucherRoute(9999)]),
+        ),
+      ),
+    ).toContain("Voucher 9999 does not exist");
+  });
+
   it("refuses a voucher whose positions cannot all be read", async () => {
     const many = {
       path: "/VoucherPos",
       response: { body: { objects: [positionRow()], total: 5000 } },
     };
-    const fake = new FakeSevdeskClient([voucherRoute(draftRow()), many]);
+    const fake = new FakeSevdeskClient([regularRoute, voucherRoute(draftRow()), many]);
     expect(await refusal(prepareWrite(tool, { id: 2101, number: "X" }, fake))).toContain(
       "has more positions than this server can read",
     );

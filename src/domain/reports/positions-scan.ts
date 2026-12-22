@@ -171,6 +171,12 @@ export interface DocumentHeader {
   readonly direction: Direction | undefined;
   /** −1 for credit notes that reduce revenue; 1 otherwise. */
   readonly sign: 1 | -1;
+  /**
+   * True for an Update 1.0 credit note whose booking category is unknown (none, or one such as
+   * `ACCOUNTING_TYPE` this server does not map): its direction is a guess, so reports that read
+   * legacy tax types list it apart (a commission credit note is not a negative sale).
+   */
+  readonly creditNoteCategoryUnknown?: true | undefined;
   readonly contact?:
     { readonly id?: number | undefined; readonly name?: string | undefined } | undefined;
   /**
@@ -370,6 +376,8 @@ function creditNoteHeader(raw: unknown): DocumentHeader {
     ...tax,
     direction,
     sign: direction === "revenue" ? -1 : 1,
+    creditNoteCategoryUnknown:
+      rule === undefined && legacyDirection === undefined ? true : undefined,
     contact: dto.contact,
     contactVatId: embeddedVatId(raw),
     countryId: dto.address?.countryId,
@@ -662,6 +670,8 @@ export interface ScannedDocument {
   readonly adjusted: boolean;
   /** True when the document had no positions and the rate was derived from its totals. */
   readonly derivedRate: boolean;
+  /** How many positions were read: each one's tax is rounded for itself. */
+  readonly positionCount?: number | undefined;
 }
 
 export interface PositionScan {
@@ -680,6 +690,8 @@ export interface PositionScan {
 export interface PositionScanOptions extends ReportRunOptions {
   /** Defaults to {@link MAX_SCAN_DOCUMENTS}. */
   readonly maxDocuments?: number | undefined;
+  /** Rates a derived rate is snapped to; defaults to the German ones. */
+  readonly standardRates?: readonly string[] | undefined;
 }
 
 interface RawPosition {
@@ -723,7 +735,7 @@ export async function scanPositions(
         selected.length,
         `Read the positions of ${String(done)} of ${String(selected.length)} documents.`,
       );
-      return toScannedDocument(header, read.positions, read.complete);
+      return toScannedDocument(header, read.positions, read.complete, options.standardRates);
     },
     options.signal,
     () => deadlineReached(options.deadline),
@@ -841,6 +853,7 @@ function toScannedDocument(
   header: DocumentHeader,
   positions: readonly RawPosition[],
   complete: boolean,
+  standardRates: readonly string[] = STANDARD_RATES,
 ): ScannedDocument {
   const eur = header.eur;
   // scanPositions never passes an unconvertible header.
@@ -875,7 +888,9 @@ function toScannedDocument(
   let derivedRate = false;
   if (drafts.length === 0) {
     derivedRate = true;
-    drafts = [{ rate: derivedRateOf(eur), isAsset: false, net: eur.net, tax: eur.tax }];
+    drafts = [
+      { rate: derivedRateOf(eur, standardRates), isAsset: false, net: eur.net, tax: eur.tax },
+    ];
   }
   const netSum = drafts.reduce((sum, group) => add(sum, group.net), decimal(0));
   const taxSum = drafts.reduce((sum, group) => add(sum, group.tax), decimal(0));
@@ -900,16 +915,17 @@ function toScannedDocument(
     positionsComplete: complete,
     adjusted: !exact && !derivedRate,
     derivedRate,
+    positionCount: positions.length,
   };
 }
 
 const STANDARD_RATES = ["19", "7", "0"] as const;
 
-/** The rate of a document without positions: tax ÷ net, snapped to 19/7/0 within 0.1 points. */
-function derivedRateOf(eur: EurTotals): string {
+/** The rate of a document without positions: tax ÷ net, snapped to `rates` within 0.1 points. */
+function derivedRateOf(eur: EurTotals, rates: readonly string[]): string {
   if (isZero(eur.net)) return "0";
   const percent = ratioOf(eur.tax, decimal(100), eur.net, 2);
-  for (const rate of STANDARD_RATES) {
+  for (const rate of rates) {
     const difference = subtract(percent, rate);
     if (compare(difference, "0.1") <= 0 && compare(difference, "-0.1") >= 0) return rate;
   }

@@ -9,7 +9,7 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Config } from "../../src/config.js";
-import { STATUS_CODES, TAX_RULES } from "../../src/domain/reference-data.js";
+import { STATUS_CODES, TAX_RULES, TAX_RULES_NOTE } from "../../src/domain/reference-data.js";
 import { SevdeskError } from "../../src/sevdesk/errors.js";
 import type { ToolsetName } from "../../src/tools/toolsets.js";
 import { testConfig } from "../helpers/config.js";
@@ -290,9 +290,11 @@ describe("resources/read: reference data", () => {
       mimeType: "application/json",
     });
     const text = entry !== undefined && "text" in entry ? entry.text : "";
-    expect(JSON.parse(text)).toEqual(JSON.parse(JSON.stringify({ taxRules: TAX_RULES })));
+    expect(JSON.parse(text)).toEqual(
+      JSON.parse(JSON.stringify({ note: TAX_RULES_NOTE, taxRules: TAX_RULES })),
+    );
     expect(text).not.toMatch(/[\r\n\t]/);
-    expect(text).toBe(JSON.stringify({ taxRules: TAX_RULES }));
+    expect(text).toBe(JSON.stringify({ note: TAX_RULES_NOTE, taxRules: TAX_RULES }));
   });
 
   it("serves the status codes as JSON", async () => {

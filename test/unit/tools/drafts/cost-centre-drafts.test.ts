@@ -519,6 +519,7 @@ describe("sevdesk_voucher_update_draft with costCentre", () => {
 
   it("refuses removeCostCentre alone on a draft without a cost centre, without writing", async () => {
     const error = await refusal(tool, { id: 2101, removeCostCentre: true }, [
+      regularRoute,
       costCentresRoute,
       voucherRoute(draftRow()),
       positionsRoute(2101, [positionRow()]),
@@ -553,6 +554,7 @@ describe("sevdesk_voucher_update_draft with costCentre", () => {
   it("refuses costCentre and removeCostCentre together", async () => {
     const message = (
       await refusal(tool, { id: 2101, costCentre: 1, removeCostCentre: true }, [
+        regularRoute,
         costCentresRoute,
         voucherRoute(draftRow()),
         positionsRoute(2101, [positionRow()]),
@@ -563,6 +565,7 @@ describe("sevdesk_voucher_update_draft with costCentre", () => {
 
   it("refuses an unknown cost centre without writing", async () => {
     await refusal(tool, { id: 2101, costCentre: "Werkstatt" }, [
+      regularRoute,
       costCentresRoute,
       voucherRoute(draftRow()),
       positionsRoute(2101, [positionRow()]),

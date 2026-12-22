@@ -44,6 +44,7 @@ import {
   checkVoucherAccounts,
   kindText,
   partyLabel,
+  refuseAustrianVouchers,
   supplierText,
   type VoucherCallOptions,
   voucherRegime,
@@ -161,6 +162,8 @@ export async function prepareVoucherFinalize(
   options: VoucherCallOptions,
 ): Promise<VoucherSavePlan & { readonly previewDe: DraftPreview; readonly binding: string }> {
   const { signal } = options;
+  // The first request: no other advice helps on an account whose vouchers are not written.
+  const account = await refuseAustrianVouchers(client, options);
   const stored = await loadStoredVoucher(client, voucherId, signal);
   const id = stored.record.id;
   if (stored.record.status === VOUCHER_OPEN_STATUS || stored.record.status > VOUCHER_OPEN_STATUS) {
@@ -184,7 +187,7 @@ export async function prepareVoucherFinalize(
         "number, or your own reference if it has none.",
     );
   }
-  const regime = await voucherRegime(client, options);
+  const regime = await voucherRegime(client, options, account);
   const rule = storedRule(stored, "Set one with sevdesk_voucher_update_draft (taxRuleId) first.");
   const scope = voucherRuleScope(kind);
   if (!scope.allowedRuleIds.includes(rule.id)) {

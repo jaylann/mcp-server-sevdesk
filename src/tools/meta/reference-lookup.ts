@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { loadAccountSettings, refuseAustrianAccount } from "../../domain/account-settings.js";
 import { cleanText, compact } from "../../domain/common.js";
 import {
   customFieldSettingDtoSchema,
@@ -19,6 +20,7 @@ import {
   STATUS_CODES,
   STATUS_OBJECT_TYPES,
   TAX_RULES,
+  TAX_RULES_NOTE,
 } from "../../domain/reference-data.js";
 import { listTextTemplates } from "../../domain/text-templates.js";
 import { listUsers, userDtoSchema } from "../../domain/users.js";
@@ -211,6 +213,7 @@ const output = z.object({
     .nullable()
     .describe("Effective receipt_guidance page size; null for unpaged kinds."),
   truncated: z.boolean().describe("True when sevDesk reported more entries than were fetched."),
+  note: z.string().optional().describe("What the list does not say (kind tax_rules)."),
   taxRules: z.array(taxRuleItem).optional(),
   contactCategories: z.array(contactCategoryItem).optional(),
   statusCodes: z.array(statusCodeItem).optional(),
@@ -446,11 +449,20 @@ type LookupArgs = z.output<typeof referenceLookupTool.input>;
  * paged. `total` counts all accounts, `matched` those that pass the filters.
  */
 async function lookupReceiptGuidance(args: LookupArgs, ctx: ToolContext): Promise<LookupOutput> {
-  const list = await loadReceiptGuidance(
-    ctx.client,
-    { kind: "all" },
-    { cacheOwner: ctx.config, signal: ctx.signal },
-  );
+  const options = { cacheOwner: ctx.config, signal: ctx.signal };
+  let list: Awaited<ReturnType<typeof loadReceiptGuidance>>;
+  try {
+    list = await loadReceiptGuidance(ctx.client, { kind: "all" }, options);
+  } catch (error) {
+    // sevDesk answers an Austrian account (chart skrAt) 500 "Chart of account SKRAT is unknown!"
+    // (recorded 2026-12-01): say why instead of reporting a sevDesk server error.
+    if (error instanceof SevdeskError && error.kind === "server") {
+      // Settings that cannot be read now explain nothing: the guidance error is the one to report.
+      const settings = await loadAccountSettings(ctx.client, options).catch(() => undefined);
+      refuseAustrianAccount(settings, "sevDesk's Kontierungshilfe (receipt guidance)");
+    }
+    throw error;
+  }
   const keep = matcher(args.query);
   const matches = list.guides.filter(
     (guide) =>
@@ -554,7 +566,11 @@ async function lookup(
       const taxRules = items.filter((rule) =>
         keep(rule.id, rule.code, rule.nameDe, rule.nameEn, rule.direction, rule.note),
       );
-      return { ...counts(kind, "reference", items.length, taxRules.length), taxRules };
+      return {
+        ...counts(kind, "reference", items.length, taxRules.length),
+        note: TAX_RULES_NOTE,
+        taxRules,
+      };
     }
     case "contact_categories": {
       const contactCategories = CONTACT_CATEGORIES.filter((category) =>

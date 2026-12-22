@@ -60,7 +60,7 @@ import { type CreditNoteDetails, getCreditNote } from "../credit-notes.js";
 import { checkInvoiceCreditable, findCreditNotesForInvoice } from "../derived-documents.js";
 import { readDocumentDiscounts } from "../document-discounts.js";
 import { BOOKING_CATEGORY_NAMES } from "../filter-keys.js";
-import { getInvoice, type InvoiceDetails } from "../invoices.js";
+import { getInvoice, getInvoiceTaxText, type InvoiceDetails } from "../invoices.js";
 import { compare, toDecimalString } from "../money.js";
 import { taxRuleById } from "../reference-data.js";
 import { berlinDay, type CurrentCreditNote, loadCurrentCreditNote } from "./current.js";
@@ -436,7 +436,7 @@ export async function prepareCreditNoteCreate(
     fact("Contact person", `${contactPerson.name} (user ${contactPerson.id})`),
     fact("Title", header),
     fact("Prices entered as", mode),
-    fact("Tax", taxText(basics.rule, basics.tax)),
+    fact("Tax", taxText(basics.rule, basics.tax, basics.taxSet)),
     fact("Tax text", basics.tax.taxText),
     ...(centre === undefined ? [] : [fact("Cost centre (Kostenstelle)", costCentreLabel(centre))]),
     ...positionFacts(basics.positions, mode, currency),
@@ -519,7 +519,7 @@ export async function prepareCreditNoteUpdate(
     structuredStoredAddress(doc),
     current.positions,
     args,
-    taxOptions(category, source),
+    { ...taxOptions(category, source), reducesInvoice: sourceId !== undefined },
     options,
   );
   if (source !== undefined) checkSourceCurrency(source, basics.currency);
@@ -955,6 +955,7 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
     return {
       scope: { allowedRuleIds: [PROVISION_TAX_RULE_ID], documents: "provision credit notes" },
       defaultRuleId: PROVISION_TAX_RULE_ID,
+      austrianBlocked: "provision credit notes (Provisionsgutschriften)",
       smallBusiness: {
         scope: {
           allowedRuleIds: SMALL_BUSINESS_PROVISION_RULE_IDS,
@@ -988,6 +989,12 @@ function taxOptions(category: CreditNoteCategory, source: InvoiceDetails | undef
     regimeMessage: sourceRegimeMessage(source.invoice.id, rates),
     rateLimit:
       rates.length === 0 ? undefined : { rates, owner: `the source invoice ${source.invoice.id}` },
+    sourceTax: {
+      label: `The source invoice ${source.invoice.id}`,
+      taxType: source.invoice.tax.taxType,
+      taxSetId: source.invoice.tax.taxSetId,
+      readTaxText: (client, signal) => getInvoiceTaxText(client, source.invoice.id, signal),
+    },
   };
 }
 

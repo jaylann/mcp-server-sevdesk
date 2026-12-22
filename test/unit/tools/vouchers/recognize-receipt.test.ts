@@ -35,6 +35,7 @@ import {
   recognisedPositionRow,
   recognisedRow,
   recognitionRoute,
+  regularRoute,
   type Row,
   sameFileRoute,
   storedReceiptRow,
@@ -114,6 +115,7 @@ function client(
   const fake = new FakeSevdeskClient([
     ...(options.extra ?? []),
     version2Route,
+    regularRoute,
     sameFileRoute(options.stored ?? []),
     recognitionRoute(),
     polling.route,
@@ -162,8 +164,10 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     const plan = await prepareWrite(tool, { file }, fake, { fileDirs: [dir] });
 
     expect(fake.writes()).toEqual([]);
-    // The version, then the checksum check: one list read with the receipts embedded.
+    // The country and the version, then the checksum check: one list read with the receipts
+    // embedded.
     expect(fake.calls.map((call) => call.path)).toEqual([
+      "/SevClient",
       "/Tools/bookkeepingSystemVersion",
       "/Voucher",
     ]);
@@ -266,12 +270,27 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     expect(xml.kind).toBe("validation");
     expect(xml.message).toContain("accepted: PDF, PNG, JPEG;");
 
-    const legacy = new FakeSevdeskClient([version1Route, recognitionRoute()]);
+    const legacy = new FakeSevdeskClient([regularRoute, version1Route, recognitionRoute()]);
     const old = await failure(
       prepareWrite(tool, { file: "Rechnung-0815.pdf" }, legacy, { fileDirs: [dir] }),
     );
     expect(old.kind).toBe("validation");
     expect(legacy.writes()).toEqual([]);
+
+    // An Austrian account is refused as one, on 1.0 and on 2.0 alike, before the upload.
+    for (const version of [version1Route, version2Route]) {
+      const austrian = new FakeSevdeskClient([
+        { path: "/SevClient", response: { fixture: "meta/sev-client-austria.json" } },
+        version,
+        recognitionRoute(),
+      ]);
+      const refused = await failure(
+        prepareWrite(tool, { file: "Rechnung-0815.pdf" }, austrian, { fileDirs: [dir] }),
+      );
+      expect(refused.kind).toBe("blocked");
+      expect(refused.message).not.toContain("move the account to Update 2.0");
+      expect(austrian.writes()).toEqual([]);
+    }
   });
 
   it("sends a receipt downloaded from an allowed link: hash and host in preview and result", async () => {
@@ -455,6 +474,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     });
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       sameFileRoute(),
       recognitionRoute(createdFromFileRow({ creditDebit: "D" })),
       pollingRoute(1, revenue).route,
@@ -578,6 +598,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     const polling = pollingRoute(2, partial);
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       sameFileRoute(),
       recognitionRoute(),
       polling.route,
@@ -630,6 +651,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     // sevDesk counts 1,040 vouchers for that filter; one page of them came back.
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       sameFileRoute(),
       recognitionRoute(),
       pollingRoute(1).route,
@@ -669,6 +691,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     ] as const) {
       const fake = new FakeSevdeskClient([
         version2Route,
+        regularRoute,
         sameFileRoute(),
         recognitionRoute(),
         pollingRoute(1).route,
@@ -706,6 +729,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     const polling = pollingRoute(1, recognisedRow({ supplierName: hostile, description: hostile }));
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       sameFileRoute(),
       recognitionRoute(),
       polling.route,
@@ -725,6 +749,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     for (const objects of [null, { objectName: "Voucher" }, { id: "2301", objectName: "Order" }]) {
       const fake = new FakeSevdeskClient([
         version2Route,
+        regularRoute,
         sameFileRoute(),
         {
           method: "POST",
@@ -748,6 +773,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     const { dir, file } = await folder();
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       sameFileRoute(),
       {
         method: "POST",
@@ -776,6 +802,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
 
     const broken = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       sameFileRoute(),
       recognitionRoute(),
       {
@@ -793,6 +820,7 @@ describe("sevdesk_voucher_recognize_receipt", () => {
     const polling = pollingRoute(1, recognisedRow({ document: null, status: "100" }));
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       sameFileRoute(),
       recognitionRoute(),
       polling.route,
@@ -1026,6 +1054,7 @@ describe("sevdesk_voucher_recognize_receipt: the same file before the upload (#1
     const { dir, file } = await folder();
     const fake = new FakeSevdeskClient([
       version2Route,
+      regularRoute,
       {
         path: "/Voucher",
         query: { embed: "document" },

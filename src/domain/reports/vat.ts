@@ -110,9 +110,9 @@ export const ACCRUAL_MARGIN_DAYS = 62;
 /** Documents listed by reference in `coverage.unconvertible` (the count is complete). */
 const MAX_LISTED_REFS = 20;
 /** Invoice type of an advance invoice (Abschlagsrechnung). */
-const ADVANCE_INVOICE_TYPE = "AR";
+export const ADVANCE_INVOICE_TYPE = "AR";
 /** Invoice statuses that say money was received: partially paid, paid. */
-const INVOICE_STATUSES_WITH_PAYMENT: ReadonlySet<number> = new Set([750, 1000]);
+export const INVOICE_STATUSES_WITH_PAYMENT: ReadonlySet<number> = new Set([750, 1000]);
 
 /** Stated in every VAT summary. */
 export const VAT_CAVEAT =
@@ -194,7 +194,7 @@ export function lastDayOfMonth(date: string): string {
 }
 
 /** Last day of the month after the month of `date`. */
-function lastDayOfNextMonth(date: string): string {
+export function lastDayOfNextMonth(date: string): string {
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7));
   return new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10);
@@ -211,7 +211,7 @@ export interface TaxPoint {
 }
 
 /** Whether a document corrects earlier revenue (§ 17 UStG): SR invoices, revenue credit notes. */
-function isCorrection(header: DocumentHeader): boolean {
+export function isCorrection(header: DocumentHeader): boolean {
   return header.invoiceType === "SR" || (header.kind === "credit_note" && header.sign < 0);
 }
 
@@ -286,7 +286,7 @@ const taxRuleRefSchema = z.object({
   name: z.string().optional().describe("German name (Steuerregel)."),
 });
 
-const documentRefSchema = z.object({
+export const documentRefSchema = z.object({
   objectName: z.enum(["Invoice", "CreditNote", "Voucher"]),
   id: z.number().int(),
   number: z.string().optional(),

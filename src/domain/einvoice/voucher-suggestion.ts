@@ -81,6 +81,7 @@ import { parseUpstream, zText } from "../../sevdesk/schema.js";
 import type { SevdeskClient } from "../../sevdesk/types.js";
 import {
   type AccountCompany,
+  austrianAccountMessage,
   loadAccountCompany,
   loadAccountSettings,
   type TaxRegime,
@@ -291,9 +292,27 @@ export async function planVoucherFromEInvoice(
     ownInvoice,
   };
   const suggestion = suggestVoucherFields(parsed, inputs);
+  if (settings?.country === "AT") return austrianSuggestion(suggestion);
   return ctx.includeGermanPreview === true
     ? { ...suggestion, previewDe: suggestVoucherFields(parsed, inputs, "de") }
     : suggestion;
+}
+
+/**
+ * The suggestion for an Austrian account: blocked, and without the tax rule, which follows German
+ * law (issue #10). Only the parse tool sees it; the import refuses such an account before it
+ * plans anything, so there is no German preview.
+ */
+function austrianSuggestion(suggestion: EInvoiceVoucherSuggestion): EInvoiceVoucherSuggestion {
+  const { taxRuleId: _germanRule, ...rest } = suggestion;
+  return {
+    ...rest,
+    taxRuleReason: "None: the tax rules of vouchers follow German law (Austrian account).",
+    blocking: [
+      `${austrianAccountMessage("Importing an e-invoice as a voucher")}.`,
+      ...suggestion.blocking,
+    ],
+  };
 }
 
 /** Most invoices read when looking for the e-invoice's number. */

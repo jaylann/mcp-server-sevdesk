@@ -1,6 +1,6 @@
 ---
 name: sevdesk-bookkeeping
-description: Bookkeeping for German businesses in sevDesk with the sevdesk MCP tools. Use when the user wants to file a receipt (Beleg erfassen), import an e-invoice (E-Rechnung, XRechnung, ZUGFeRD), reconcile bank transactions (Kontoumsätze zuordnen, Privatentnahme, Privateinlage), check VAT before the Umsatzsteuer-Voranmeldung (UStVA), close a month or year (EÜR, DATEV-Export für den Steuerberater), or handle invoices, credit notes, quotes and reminders (Rechnung, Gutschrift, Angebot, Mahnung, Storno, festschreiben) in sevDesk, in German or English, or whenever sevdesk_* tools are available. Gives safe tool sequences (dry run first, permission tiers, human confirmation), tax rule and SKR03/SKR04 booking-account hints, GoBD and e-invoicing rules. Not tax advice.
+description: Bookkeeping for German (and, in part, Austrian) businesses in sevDesk with the sevdesk MCP tools. Use when the user wants to file a receipt (Beleg erfassen), import an e-invoice (E-Rechnung, XRechnung, ZUGFeRD), reconcile bank transactions (Kontoumsätze zuordnen, Privatentnahme, Privateinlage), check VAT before the Umsatzsteuer-Voranmeldung (UStVA), close a month or year (EÜR, DATEV-Export für den Steuerberater), or handle invoices, credit notes, quotes and reminders (Rechnung, Gutschrift, Angebot, Mahnung, Storno, festschreiben) in sevDesk, in German or English, or whenever sevdesk_* tools are available. Gives safe tool sequences (dry run first, permission tiers, human confirmation), tax rule and SKR03/SKR04 booking-account hints, GoBD and e-invoicing rules. Not tax advice.
 ---
 
 # sevDesk bookkeeping
@@ -17,7 +17,8 @@ every write is real, and finalized or enshrined records cannot simply be deleted
 
 1. **Orient first.** Call `sevdesk_account_info` once per session: bookkeeping system version
    (Update 2.0 uses tax rules and booking accounts), VAT regime (regular or Kleinunternehmer §19
-   UStG), chart of accounts (SKR03 or SKR04) and which permission tiers are enabled.
+   UStG), chart of accounts (SKR03 or SKR04) and which permission tiers are enabled. On an
+   Austrian account (`country: AT`) read references/austria.md first.
 2. **Look ids up, never guess them.** Tax rule ids, booking accounts, users, countries, units:
    `sevdesk_reference_lookup`. Contacts: `sevdesk_contacts_search`. Tools take sevDesk **ids**,
    not document numbers such as RE-1042: find the id with the matching list tool first.
@@ -56,7 +57,7 @@ every write is real, and finalized or enshrined records cannot simply be deleted
 | see unbooked bank transactions               | `sevdesk_transactions_list` (`status: ["created"]`)                 |
 | match transactions to documents              | `sevdesk_reconcile_suggest`, then `sevdesk_transaction_book`        |
 | mark a private withdrawal or deposit         | `sevdesk_transaction_mark_private`                                  |
-| VAT for a month or quarter                   | `sevdesk_vat_summary`                                               |
+| VAT for a month or quarter                   | `sevdesk_vat_summary` (Austria: `sevdesk_vat_preview_at`)           |
 | find wrong VAT treatment, the §13b base      | `sevdesk_records_audit` (`check: vat` / `reverse_charge`)           |
 | find double bookings, stuck drafts           | `sevdesk_records_audit` (`check: duplicates`)                       |
 | find missing bills of regular suppliers      | `sevdesk_records_audit` (`check: recurring_gaps`)                   |
@@ -93,3 +94,5 @@ Read only what the task needs:
   are cancelled instead of deleted.
 - [references/e-invoicing.md](references/e-invoicing.md): the German B2B e-invoice obligation
   (2025/2027/2028), XRechnung and ZUGFeRD, and what the server checks.
+- [references/austria.md](references/austria.md): Austrian accounts (`country: AT`): what works,
+  tax rules and rates for drafts, the U 30 preview, UID, EKR and e-invoicing.

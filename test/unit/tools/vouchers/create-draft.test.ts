@@ -570,6 +570,20 @@ describe("sevdesk_voucher_create_draft", () => {
     expect(message).toContain("still uses bookkeeping system 1.0. Voucher writes need sevDesk");
   });
 
+  it("refuses an Austrian 1.0 account as Austrian, without advice to move to Update 2.0", async () => {
+    const fake = client([
+      version1Route,
+      { path: "/SevClient", response: { fixture: "meta/sev-client-austria.json" } },
+    ]);
+    const error = (await prepareWrite(tool, args, fake).catch(
+      (caught: unknown) => caught,
+    )) as SevdeskError;
+    expect(error).toBeInstanceOf(SevdeskError);
+    expect(error.kind).toBe("blocked");
+    expect(error.message).not.toContain("move the account to Update 2.0");
+    expect(fake.writes()).toEqual([]);
+  });
+
   it("refuses a revenue rule on an expense voucher", async () => {
     const message = await refusal(prepareWrite(tool, { ...args, taxRuleId: 1 }, client()));
     expect(message).toBe(

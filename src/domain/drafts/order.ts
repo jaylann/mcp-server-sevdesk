@@ -331,7 +331,7 @@ export async function prepareOrderCreate(
     ...(args.paymentTerms === undefined ? [] : [fact("Payment terms", args.paymentTerms)]),
     ...(args.deliveryTerms === undefined ? [] : [fact("Delivery terms", args.deliveryTerms)]),
     fact("Prices entered as", mode),
-    fact("Tax", taxText(basics.rule, basics.tax)),
+    fact("Tax", taxText(basics.rule, basics.tax, basics.taxSet)),
     fact("Tax text", basics.tax.taxText),
     ...positionFacts(basics.positions, mode, currency),
     ...(discount === undefined ? [] : [fact("Discount", discountText(discount, currency, mode))]),

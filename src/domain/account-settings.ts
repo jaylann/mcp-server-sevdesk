@@ -22,6 +22,14 @@
  * is dropped, never fatal. The company IBAN may be compared, but anything shown to a model or a
  * human masks it (`maskIban`).
  *
+ * Country: sevDesk serves German and Austrian businesses from the same API. The chart of accounts
+ * tells them apart: German accounts use "skr03" or "skr04", Austrian ones "skrAt" (recorded on a
+ * live Austrian account on 2026-12-01, bookkeeping system 1.0, `addressCountry` StaticCountry 3
+ * "at"; sevDesk's own ReceiptGuidance endpoints answer that account 500 "Chart of account SKRAT is
+ * unknown!"). This server applies German tax law (UStG tax rules, UStVA boxes, §19
+ * Kleinunternehmer, SKR account numbers), so {@link refuseAustrianAccount} stops the features that
+ * depend on it on an Austrian account instead of returning German answers (issue #10).
+ *
  * Caching: the settings change rarely (the user switches the regime in sevDesk's settings), so
  * {@link loadAccountSettings} and {@link loadAccountCompany} share one successful read per cache
  * owner for {@link ACCOUNT_SETTINGS_TTL_MS}. Tools pass `ctx.config` as the owner: it identifies
@@ -39,11 +47,30 @@ import type { TaxRule } from "./reference-data.js";
 /** The VAT regulation of an account, as `TaxRule.regimes` names it. */
 export type TaxRegime = TaxRule["regimes"][number];
 
+/** The country whose tax law an account follows, as far as the chart of accounts tells. */
+export type AccountCountry = "DE" | "AT";
+
 export interface AccountSettings {
   /** True for the Kleinunternehmer regulation (§19 UStG): documents show no VAT. */
   readonly smallBusiness: boolean;
   /** Lower-case chart of accounts code, e.g. "skr04"; absent when sevDesk sent none. */
   readonly chartOfAccounts?: string | undefined;
+  /** From the chart of accounts (see {@link countryOfChart}); absent for an unknown chart. */
+  readonly country?: AccountCountry | undefined;
+}
+
+/** Charts of accounts by country: SKR03/SKR04 (Germany) and sevDesk's Austrian chart "skrAt". */
+const CHART_COUNTRIES: Readonly<Record<string, AccountCountry>> = {
+  skr03: "DE",
+  skr04: "DE",
+  skrat: "AT",
+};
+
+/** The country of a lower-case chart of accounts code; `undefined` for an unknown one. */
+export function countryOfChart(chart: string | undefined): AccountCountry | undefined {
+  return chart !== undefined && Object.hasOwn(CHART_COUNTRIES, chart)
+    ? CHART_COUNTRIES[chart]
+    : undefined;
 }
 
 /**
@@ -138,11 +165,14 @@ async function fetchAccountProfile(
   if (typeof row !== "object" || row === null) throw unreadable();
   const record = parseUpstream(sevClientSchema, row, "the account settings");
   if (record.smallSettlement === undefined) throw unreadable();
-  const chart = record.chartOfAccounts?.trim().toLowerCase();
+  const raw = record.chartOfAccounts?.trim().toLowerCase();
+  const chart = raw !== undefined && CHART_OF_ACCOUNTS.test(raw) ? raw : undefined;
+  const country = countryOfChart(chart);
   return {
     settings: {
       smallBusiness: record.smallSettlement,
-      ...(chart !== undefined && CHART_OF_ACCOUNTS.test(chart) ? { chartOfAccounts: chart } : {}),
+      ...(chart === undefined ? {} : { chartOfAccounts: chart }),
+      ...(country === undefined ? {} : { country }),
     },
     company: companyOf(row),
   };
@@ -266,6 +296,29 @@ export function clearAccountSettingsCache(owner: object): void {
 export function taxRegimeOf(settings: AccountSettings | undefined): TaxRegime | undefined {
   if (settings === undefined) return undefined;
   return settings.smallBusiness ? "small_business" : "regular";
+}
+
+/**
+ * Throws a `blocked` error when `settings` belong to an Austrian account: `feature` (a trusted
+ * noun phrase, e.g. "The UStVA summary") follows German tax law, which this server does not map to
+ * Austrian law yet. Unreadable settings (`undefined`) and German or unknown charts pass, as before.
+ */
+export function refuseAustrianAccount(
+  settings: AccountSettings | undefined,
+  feature: string,
+): void {
+  if (settings?.country !== "AT") return;
+  throw new SevdeskError({ kind: "blocked", message: austrianAccountMessage(feature) });
+}
+
+/** Trusted text of {@link refuseAustrianAccount}. */
+export function austrianAccountMessage(feature: string): string {
+  return (
+    `This is an Austrian sevDesk account (chart of accounts skrAt). ${feature} applies German ` +
+    "tax law, which this server does not support for Austrian accounts yet (issue #10 of " +
+    "mcp-server-sevdesk), so nothing was done. Reading documents, contacts and bank data " +
+    "works; do this step in the sevDesk web app"
+  );
 }
 
 function unreadable(): SevdeskError {

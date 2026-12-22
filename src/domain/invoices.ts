@@ -477,6 +477,25 @@ export interface InvoiceDetails {
 }
 
 /**
+ * The tax text of an invoice exactly as sevDesk stores it, for writing it on another document of
+ * the account. `InvoiceDetail.tax.text` is the display value: cleaned and cut.
+ */
+export async function getInvoiceTaxText(
+  client: SevdeskClient,
+  invoiceId: number,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  const id = toSevdeskId(invoiceId);
+  const payload = await client.request({
+    method: "GET",
+    path: sevdeskPath("Invoice", id),
+    query: { embed: EMBED_CONTACT },
+    ...(signal === undefined ? {} : { signal }),
+  });
+  return parseInvoiceRecord(expectSingle(payload, `invoice ${id}`)).taxText;
+}
+
+/**
  * One invoice (`GET /Invoice/{id}`, contact embedded) with its positions
  * (`GET /InvoicePos?invoice[id]=…&invoice[objectName]=Invoice`) and unit names (`GET /Unity`).
  * `withDiscount` also reads its document discounts (`GET /Invoice/{id}/getDiscounts`, see

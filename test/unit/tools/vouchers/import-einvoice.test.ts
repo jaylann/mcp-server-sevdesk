@@ -247,7 +247,8 @@ describe("sevdesk_voucher_import_einvoice", () => {
     expect((error as SevdeskError).message).toContain(
       "This e-invoice cannot be imported as a voucher: BR-CO-15",
     );
-    expect(fake.calls).toEqual([]);
+    // Only the account settings (is it an Austrian account?).
+    expect(fake.calls.map((call) => call.path)).toEqual(["/SevClient"]);
   });
 
   it("refuses an invoice whose totals differ from the voucher's", async () => {

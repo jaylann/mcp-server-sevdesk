@@ -280,6 +280,11 @@ describe("listDocumentHeaders", () => {
       // Without a category the direction cannot be told: no rule is guessed (reported unmapped).
       [33, "revenue", -1, undefined],
     ]);
+    expect(headers.map((header) => header.creditNoteCategoryUnknown)).toEqual([
+      undefined,
+      undefined,
+      true,
+    ]);
   });
 
   it("maps Update 1.0 tax types to the rules that replace them and flags them", async () => {

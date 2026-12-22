@@ -22,7 +22,7 @@ export const orderCreateDraftTool = defineWriteTool({
     "customer. Its number comes from sevDesk's number range: the preview shows the next one, " +
     "saving reserves it. Defaults: today's date, net prices, EUR, the contact's invoice " +
     "address, the account's only user as contact person (several users: pass contactPersonId), " +
-    "and the tax rule follows the account: 1 for regular VAT (0/7/19 %), 11 for " +
+    "and the tax rule follows the account: 1 for regular VAT (0/7/19 %, Austria 0/4.9/10/13/20 %), 11 for " +
     "Kleinunternehmer (0 %). Rules that do not fit the account and rates the rule does not " +
     "allow are refused before anything is sent; the preview warns about a possible duplicate. " +
     "discount: a discount on the whole order (Rabatt, percent or a fixed net amount). " +

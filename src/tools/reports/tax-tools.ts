@@ -19,6 +19,12 @@ import {
 import { MAX_SCAN_DOCUMENTS } from "../../domain/reports/positions-scan.js";
 import { HTTP_REPORT_BUDGET_MS, type ReportRunOptions } from "../../domain/reports/shared.js";
 import {
+  checkU30Account,
+  u30Preview,
+  u30PreviewSchema,
+  u30Sentence,
+} from "../../domain/reports/u30.js";
+import {
   resolvePeriod,
   VAT_BASES,
   vatSummary,
@@ -92,6 +98,15 @@ export const vatSummaryTool = defineTool({
       cacheOwner: ctx.config,
       signal: ctx.signal,
     });
+    if (settings?.country === "AT") {
+      throw new SevdeskError({
+        kind: "blocked",
+        message:
+          "This is an Austrian sevDesk account (chart of accounts skrAt). The VAT summary " +
+          "follows the German UStVA, so nothing was read. Use sevdesk_vat_preview_at for a preview " +
+          "of the Austrian U 30 (bookkeeping 1.0 accounts).",
+      });
+    }
     // The account list finds the import VAT account by its number (Kz 62); see `import-vat.ts`.
     const accounts = await loadAccounts(ctx);
     const report = await vatSummary(
@@ -189,5 +204,46 @@ async function loadAccounts(ctx: ToolContext): Promise<AccountDatevList | undefi
   }
 }
 
-/** Tax reports, M4: VAT summary (UStVA, ZM) and the EÜR-style profit and loss. */
-export const REPORT_TAX_TOOLS: readonly AnyToolDefinition[] = [vatSummaryTool, profitAndLossTool];
+/** `sevdesk_vat_preview_at`: U 30 preview for Austrian accounts (issue #10). */
+export const vatPreviewAtTool = defineTool({
+  name: "sevdesk_vat_preview_at",
+  title: "Austrian VAT return preview (U 30)",
+  description:
+    "Austrian accounts only (country AT, bookkeeping 1.0): a preview of the " +
+    "Umsatzsteuervoranmeldung (form U 30, 2026) for a month or quarter, not a filing. Accrual " +
+    "only: businesses taxed on payment (Istbesteuerung, § 17) get other periods. Kz 000 with 022 " +
+    "(20 %), 029 (10 %), 006 (13 %), 124 (4.9 %), 017 (goods to EU businesses), 016 " +
+    "(Kleinunternehmer); 060 input VAT; ZM candidates per UID. Everything sevDesk's 1.0 tax types " +
+    "leave open is listed apart with the reason (noteu, 19 %, suppliers abroad, buyers without an " +
+    "EU UID, reverse charge received); Kz 095 is withheld when something found is open, and the " +
+    "notes name what cannot be found. Reads " +
+    "documents dated up to 62 days around the period, positions one by one (up to " +
+    `${MAX_SCAN_DOCUMENTS.toLocaleString("en-US")} documents). Check before filing via FinanzOnline.`,
+  toolset: "reports",
+  tier: "read",
+  annotations: READ_ANNOTATIONS,
+  input: z.strictObject({ ...periodInputShape }),
+  output: u30PreviewSchema,
+  handler: async (args, ctx) => {
+    const period = resolvePeriod(args);
+    const settings = await loadAccountSettings(ctx.client, {
+      cacheOwner: ctx.config,
+      signal: ctx.signal,
+    });
+    await checkU30Account(ctx.client, settings, { cacheOwner: ctx.config, signal: ctx.signal });
+    const report = await u30Preview(
+      ctx.client,
+      // checkU30Account refused unreadable settings, so they are known here.
+      { period, smallBusiness: settings?.smallBusiness, cacheOwner: ctx.config },
+      taxReportRunOptions(ctx),
+    );
+    return { data: report, summary: u30Sentence(report) };
+  },
+});
+
+/** Tax reports, M4: VAT summary (UStVA, ZM), the Austrian U 30 preview and profit and loss. */
+export const REPORT_TAX_TOOLS: readonly AnyToolDefinition[] = [
+  vatSummaryTool,
+  vatPreviewAtTool,
+  profitAndLossTool,
+];

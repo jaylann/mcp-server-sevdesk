@@ -540,6 +540,15 @@ export const TAX_RULES: readonly TaxRule[] = [
   },
 ];
 
+/**
+ * What {@link TAX_RULES} does not say: its rates and regimes are German. Shown with the list, so
+ * that a reader on an Austrian account does not take them over (spec/deviations.md D-148).
+ */
+export const TAX_RULES_NOTE =
+  "Rates and regimes are those of German accounts. On an Austrian account (sevdesk_account_info " +
+  "country AT, bookkeeping 1.0) sales drafts take only the rules 1 (0, 4.9, 10, 13, 20 %), 2, 3, " +
+  "11, 17 and 21 (0 %); a Kleinunternehmer there takes 11, 21, 2 or 17.";
+
 /** The tax rule with this id, if known. */
 export function taxRuleById(id: number): TaxRule | undefined {
   return TAX_RULES.find((rule) => rule.id === id);

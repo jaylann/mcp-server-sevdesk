@@ -65,6 +65,8 @@ export const NOT_RECORDED: Readonly<Record<string, string>> = {
     "Covered by contacts/contacts-list.json, which is recorded as a single page with total.",
   "meta/bookkeeping-system-version-1.json":
     "Needs an Update 1.0 account; a new trial account is on 2.0.",
+  "meta/tax-sets-austria.json":
+    "Needs an Austrian 1.0 account (chart skrAt) with its reverse-charge tax set; a new trial account is German. Shape recorded read only on an Austrian account, ids fake, two rows illustrative (see its provenance).",
   "exports/datev-download-info.json":
     "DATEV job answer (GET /ExportJob/jobDownloadInfo): only exists after a job was started, which is a write; shape from the M4 probe, fake values.",
   "exports/datev-progress-done.json":

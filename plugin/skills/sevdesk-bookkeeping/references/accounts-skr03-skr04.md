@@ -10,7 +10,8 @@ Art.-Nr. 11175).
 
 ## Always confirm in the user's account
 
-- The chart is chosen per account in sevDesk (tax settings: SKR03 or SKR04; SKR07 for Austria).
+- The chart is chosen per account in sevDesk (tax settings: SKR03 or SKR04; an Austrian
+  account has its own chart, `skrat`, see [austria.md](austria.md)).
   `sevdesk_account_info` shows which one is active. Both are general-purpose charts: SKR03 is
   ordered by business processes, SKR04 by balance sheet and P&L. Use the one the Steuerberater
   uses.

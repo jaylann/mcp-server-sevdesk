@@ -217,10 +217,18 @@ conversation and uploads nothing
 
 ### Does it support sevDesk in Austria?
 
-Not in 1.0. Tax rules, the VAT summary (UStVA boxes), the e-invoice checks and the bookkeeping
-skill follow German law, and the server is tested only against German accounts. Reads may work on
-an Austrian account, but nothing is verified there. Support for Austria is tracked for a later 1.x
-release.
+Partly, on bookkeeping system 1.0. The server recognizes an Austrian account by its chart of
+accounts. Reading works, and you can create offers, invoices, credit notes and recurring invoices
+with Austrian rates. [`sevdesk_vat_preview_at`](tools.md#sevdesk_vat_preview_at) previews the
+Umsatzsteuervoranmeldung (U 30); it is a preview to check, not a filing, and it covers accrual
+accounting only.
+
+What follows German law is refused there instead of giving German answers: creating, importing and
+finalizing vouchers (Belege), the
+VAT summary (UStVA), the VAT audits, the tax-rule helper and the e-invoice preflight. On sevDesk
+Update 2.0, sales drafts and the U 30 preview are refused too. The mapping was recorded on one Austrian account
+and no Austrian document was saved through the server for testing yet, so check each draft in
+sevDesk.
 
 ### Can it set up recurring invoices (Abo-Rechnungen)?
 

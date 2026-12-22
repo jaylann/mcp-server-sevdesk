@@ -12,6 +12,9 @@
  * The account's VAT regulation (`account-settings.ts`, read first and cached) decides the default
  * tax rule (1, or 11 on a Kleinunternehmer account) and refuses rules that do not fit it; when it
  * cannot be read, the old behavior applies and the preview says the rule was not checked.
+ *
+ * An Austrian account (chart skrAt) resolves its rule, rates, tax set and warnings in `austria.ts`
+ * instead; the German checks of `tax.ts` never see such a call.
  */
 import { SevdeskError } from "../../sevdesk/errors.js";
 import { getBookkeepingSystemVersion, type SystemVersion } from "../../sevdesk/system-version.js";
@@ -20,7 +23,20 @@ import { loadAccountSettings, type TaxRegime, taxRegimeOf } from "../account-set
 import { cleanText, currencyCode } from "../common.js";
 import type { ContactDetails } from "../contacts.js";
 import type { PositionRecord } from "../document-positions.js";
+import { inLanguage, type Phrase } from "../preview-text.js";
 import { type Country, listUnits, type TaxRule, taxRuleById } from "../reference-data.js";
+import {
+  AUSTRIAN_CREATE_NOTES,
+  type AustrianCreateTax,
+  austrianRates,
+  austrianTaxFields,
+  type AustrianTaxSet,
+  austrianUpdateNotes,
+  type AustrianUpdateTax,
+  resolveAustrianCreate,
+  resolveAustrianUpdate,
+  type SourceTax,
+} from "./austria.js";
 import { resolveCurrency } from "./fields.js";
 import {
   type Amounts,
@@ -61,6 +77,7 @@ import {
   SMALL_BUSINESS_RULE_ID,
   taxRuleFor,
   taxRuleWarnings,
+  UNKNOWN_COUNTRY_WARNING,
   UNKNOWN_REGIME_WARNING,
 } from "./tax.js";
 
@@ -90,6 +107,23 @@ export interface TaxOptions {
   /** Refusal text for a rule that does not fit the account's regime (default: `regimeRefusal`). */
   readonly regimeMessage?: RegimeMessage | undefined;
   /**
+   * The 1.0 tax fields of a source document (the invoice an underachievement credit note
+   * reduces). On an Austrian account a call without `taxRuleId` takes the source's tax type as
+   * its rule (with a `custom` source's tax set and the source's tax text), not `defaultRuleId`; a
+   * source whose type has no Austrian rule is refused until the call names one.
+   */
+  readonly sourceTax?: SourceTax | undefined;
+  /**
+   * Update only: the draft is a credit note that reduces an invoice, also when the call does not
+   * need the invoice read (then `sourceTax` is missing).
+   */
+  readonly reducesInvoice?: boolean | undefined;
+  /**
+   * Set for a document type this server does not write on an Austrian account (its plural
+   * name): the call is refused (blocked) before any rule is resolved.
+   */
+  readonly austrianBlocked?: string | undefined;
+  /**
    * Rules, default and a preview warning on a Kleinunternehmer account, for documents whose rules
    * differ there beyond the default (provision credit notes).
    */
@@ -102,14 +136,38 @@ export interface TaxOptions {
     | undefined;
 }
 
-/** The account's regime (`undefined` when it cannot be read), read through the cache. */
-async function accountRegime(
-  client: SevdeskClient,
-  options: DraftCallOptions,
-): Promise<TaxRegime | undefined> {
-  return taxRegimeOf(
-    await loadAccountSettings(client, { cacheOwner: options.cacheOwner, signal: options.signal }),
-  );
+/** What the account settings decide for a draft: the regime and the country. */
+interface AccountTax {
+  /** `undefined` when the settings cannot be read. */
+  readonly regime: TaxRegime | undefined;
+  /** An Austrian account (chart skrAt): rules map to Austrian 1.0 tax types (`austria.ts`). */
+  readonly austrian: boolean;
+  /**
+   * Readable settings with neither a German nor an Austrian chart: German rules are applied, and
+   * the preview says so (for unreadable settings `UNKNOWN_REGIME_WARNING` does).
+   */
+  readonly countryUnknown: boolean;
+}
+
+/** The account's regime and country, read through the cache. */
+async function accountTax(client: SevdeskClient, options: DraftCallOptions): Promise<AccountTax> {
+  const settings = await loadAccountSettings(client, {
+    cacheOwner: options.cacheOwner,
+    signal: options.signal,
+  });
+  return {
+    regime: taxRegimeOf(settings),
+    austrian: settings?.country === "AT",
+    countryUnknown: settings !== undefined && settings.country === undefined,
+  };
+}
+
+/** Warnings when the settings leave the regulation or the country open (English). */
+function accountWarnings(account: AccountTax): string[] {
+  return [
+    ...(account.regime === undefined ? [UNKNOWN_REGIME_WARNING] : []),
+    ...(account.countryUnknown ? [UNKNOWN_COUNTRY_WARNING.en] : []),
+  ];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -135,6 +193,14 @@ export interface CreateBasics {
   readonly address: DocumentAddress;
   readonly rule: TaxRule;
   readonly tax: DocumentTaxFields;
+  /** An Austrian account: `rule` is the Austrian variant and German tax hints do not apply. */
+  readonly austrian: boolean;
+  /** The country could not be told, so German rules were assumed. */
+  readonly countryUnknown: boolean;
+  /** The Austrian warnings in both languages; `warnings` holds the English ones too. */
+  readonly austrianNotes: readonly Phrase[];
+  /** The tax set an Austrian `custom` document is written with. */
+  readonly taxSet?: AustrianTaxSet | undefined;
   readonly positions: readonly DraftPosition[];
   readonly mode: PriceMode;
   readonly currency: string;
@@ -155,20 +221,45 @@ export async function resolveCreateBasics(
   options: DraftCallOptions,
 ): Promise<CreateBasics> {
   const { signal } = options;
-  const regime = await accountRegime(client, options);
-  const special = regime === "small_business" ? tax.smallBusiness : undefined;
+  const account = await accountTax(client, options);
+  const { regime } = account;
+  const special = !account.austrian && regime === "small_business" ? tax.smallBusiness : undefined;
   const scope = special?.scope ?? tax.scope;
-  const ruleId =
-    args.taxRuleId ??
-    special?.defaultRuleId ??
-    (tax.keepDefault === true ? tax.defaultRuleId : regimeDefaultRuleId(tax.defaultRuleId, regime));
-  const named = taxRuleById(ruleId);
-  if (named !== undefined) checkTaxRuleRegime(named, regime, scope, tax.regimeMessage);
-  const rule = taxRuleFor(ruleId, scope);
+  let austria: AustrianCreateTax | undefined;
+  let rule: TaxRule;
+  if (account.austrian) {
+    austria = await resolveAustrianCreate(
+      client,
+      {
+        version: await getBookkeepingSystemVersion(client, signal, {
+          cacheOwner: options.cacheOwner,
+        }),
+        regime,
+        scope,
+        blocked: tax.austrianBlocked,
+        taxRuleId: args.taxRuleId,
+        rateLimit: tax.rateLimit,
+        signal,
+      },
+      args.positions,
+      tax.sourceTax,
+    );
+    rule = austria.rule;
+  } else {
+    const ruleId =
+      args.taxRuleId ??
+      special?.defaultRuleId ??
+      (tax.keepDefault === true
+        ? tax.defaultRuleId
+        : regimeDefaultRuleId(tax.defaultRuleId, regime));
+    const named = taxRuleById(ruleId);
+    if (named !== undefined) checkTaxRuleRegime(named, regime, scope, tax.regimeMessage);
+    rule = taxRuleFor(ruleId, scope);
+  }
   if (tax.useCase !== undefined) checkTaxRuleUseCase(rule, tax.useCase.label, tax.useCase.noun);
   const positions = toDraftPositions(
     args.positions,
-    resolveTaxRates(rule, args.positions, tax.rateLimit, regime),
+    austria?.rates ?? resolveTaxRates(rule, args.positions, tax.rateLimit, regime),
   );
   const currency = resolveCurrency(args.currency);
   const mode = args.priceMode ?? "net";
@@ -180,6 +271,7 @@ export async function resolveCreateBasics(
     loadCountries(client, signal),
     checkUnits(client, args.positions, signal),
   ]);
+  const austrianNotes = austria === undefined ? [] : AUSTRIAN_CREATE_NOTES;
   return {
     version,
     regime,
@@ -187,15 +279,23 @@ export async function resolveCreateBasics(
     contactPerson,
     address: resolveAddress(contact, args, countries),
     rule,
-    tax: documentTaxFields(rule, version, args.taxText, regime),
+    tax:
+      austria === undefined
+        ? documentTaxFields(rule, version, args.taxText, regime)
+        : austrianTaxFields(rule, args.taxText ?? austria.sourceText, austria.taxSet?.id, regime),
+    austrian: account.austrian,
+    countryUnknown: account.countryUnknown,
+    austrianNotes,
+    taxSet: austria?.taxSet,
     positions,
     mode,
     currency,
     expected: expectedTotals(positions, mode),
     warnings: [
-      ...(regime === undefined ? [UNKNOWN_REGIME_WARNING] : []),
+      ...accountWarnings(account),
       ...(special?.warning === undefined ? [] : [special.warning]),
-      ...taxRuleWarnings(rule, regime),
+      ...(austria === undefined ? taxRuleWarnings(rule, regime) : []),
+      ...inLanguage(austrianNotes, "en"),
       ...currencyWarnings(currency),
     ],
   };
@@ -363,6 +463,14 @@ export interface UpdateBasics {
   readonly rule: TaxRule | undefined;
   readonly tax: UpdateTaxFields;
   readonly taxChanged: boolean;
+  /** An Austrian account: `rule` is the Austrian variant and German tax hints do not apply. */
+  readonly austrian: boolean;
+  /** The country could not be told, so German rules were assumed. */
+  readonly countryUnknown: boolean;
+  /** The Austrian warnings in both languages; `warnings` holds the English ones too. */
+  readonly austrianNotes: readonly Phrase[];
+  /** The tax set an Austrian `custom` document is written with, when the call reads it. */
+  readonly taxSet?: AustrianTaxSet | undefined;
   readonly currency: string;
   readonly currencyChanged: boolean;
   /** New positions replacing all stored ones, or `undefined` to keep them. */
@@ -400,16 +508,42 @@ export async function resolveUpdateBasics(
     });
   }
 
-  const regime = await accountRegime(client, options);
-  const special = regime === "small_business" ? tax.smallBusiness : undefined;
+  const account = await accountTax(client, options);
+  const { regime } = account;
+  const special = !account.austrian && regime === "small_business" ? tax.smallBusiness : undefined;
   const scope = special?.scope ?? tax.scope;
-  const storedRule =
-    stored.taxRule === undefined
-      ? ruleForLegacyTaxType(stored.taxType)
-      : taxRuleById(stored.taxRule.id);
-  const named = args.taxRuleId === undefined ? undefined : taxRuleById(args.taxRuleId);
-  if (named !== undefined) checkTaxRuleRegime(named, regime, scope, tax.regimeMessage);
-  const rule = args.taxRuleId === undefined ? storedRule : taxRuleFor(args.taxRuleId, scope);
+  let austria: AustrianUpdateTax | undefined;
+  let rule: TaxRule | undefined;
+  if (account.austrian) {
+    austria = await resolveAustrianUpdate(
+      client,
+      {
+        version: await getBookkeepingSystemVersion(client, signal, {
+          cacheOwner: options.cacheOwner,
+        }),
+        regime,
+        scope,
+        blocked: tax.austrianBlocked,
+        taxRuleId: args.taxRuleId,
+        signal,
+      },
+      stored.taxRule === undefined
+        ? { taxType: stored.taxType, taxSetId: stored.taxSet?.id }
+        : undefined,
+      args.positions !== undefined || args.taxText !== undefined,
+      tax.sourceTax,
+    );
+    rule = austria.rule;
+  } else {
+    const storedRule =
+      stored.taxRule === undefined
+        ? ruleForLegacyTaxType(stored.taxType)
+        : taxRuleById(stored.taxRule.id);
+    const named = args.taxRuleId === undefined ? undefined : taxRuleById(args.taxRuleId);
+    if (named !== undefined) checkTaxRuleRegime(named, regime, scope, tax.regimeMessage);
+    rule = args.taxRuleId === undefined ? storedRule : taxRuleFor(args.taxRuleId, scope);
+  }
+  const checkRates = account.austrian ? austrianRates : resolveTaxRates;
   const taxChanged = args.taxRuleId !== undefined || args.taxText !== undefined;
   if (rule === undefined && (args.positions !== undefined || taxChanged)) {
     throw new SevdeskError({
@@ -426,11 +560,11 @@ export async function resolveUpdateBasics(
   if (args.positions !== undefined && rule !== undefined) {
     positions = toDraftPositions(
       args.positions,
-      resolveTaxRates(rule, args.positions, tax.rateLimit, regime),
+      checkRates(rule, args.positions, tax.rateLimit, regime),
     );
   } else if (args.taxRuleId !== undefined && rule !== undefined) {
     // The stored positions stay: each must be allowed by the new rule.
-    resolveTaxRates(
+    checkRates(
       rule,
       storedPositions.map((row) => ({ taxRate: row.taxRate })),
       tax.rateLimit,
@@ -460,15 +594,25 @@ export async function resolveUpdateBasics(
     args.positions === undefined ? undefined : checkUnits(client, args.positions, signal),
   ]);
 
+  const newText =
+    args.taxText ?? (args.taxRuleId === undefined ? cleanStored(stored.taxText) : undefined);
   const newTax =
     taxChanged && rule !== undefined
-      ? documentTaxFields(
-          rule,
-          version,
-          args.taxText ?? (args.taxRuleId === undefined ? cleanStored(stored.taxText) : undefined),
-          regime,
-        )
+      ? austria === undefined
+        ? documentTaxFields(rule, version, newText, regime)
+        : austrianTaxFields(rule, newText, austria.taxSet?.id, regime)
       : undefined;
+  const taxOrPositionsChanged = taxChanged || positions !== undefined;
+  const austrianNotes = account.austrian
+    ? austrianUpdateNotes({
+        rule,
+        regime,
+        ruleGiven: args.taxRuleId !== undefined,
+        taxOrPositionsChanged,
+        customerChanged: addressChanged,
+        reducesInvoice: tax.reducesInvoice === true,
+      })
+    : [];
   // A new contact brings its invoice address; otherwise the call's fields change the stored one
   // (or the contact's, when the draft has none).
   const addressBase =
@@ -487,6 +631,10 @@ export async function resolveUpdateBasics(
     rule,
     tax: newTax ?? storedTaxFields(stored),
     taxChanged,
+    austrian: account.austrian,
+    countryUnknown: account.countryUnknown,
+    austrianNotes,
+    taxSet: austria?.taxSet,
     currency,
     currencyChanged: currency !== storedCurrency,
     positions,
@@ -495,21 +643,19 @@ export async function resolveUpdateBasics(
     addressBefore:
       countries === undefined ? undefined : storedAddressPreview(storedAddress, countries),
     warnings: [
-      ...(regime === undefined && (taxChanged || positions !== undefined)
-        ? [UNKNOWN_REGIME_WARNING]
-        : []),
-      ...(special?.warning !== undefined && (taxChanged || positions !== undefined)
-        ? [special.warning]
-        : []),
+      ...(taxOrPositionsChanged ? accountWarnings(account) : []),
+      ...(special?.warning !== undefined && taxOrPositionsChanged ? [special.warning] : []),
       ...(args.taxRuleId === undefined &&
+      !account.austrian &&
       rule !== undefined &&
       regime !== undefined &&
       !rule.regimes.includes(regime)
         ? [keptRuleWarning(rule, regime, special?.defaultRuleId)]
         : []),
-      ...(rule !== undefined && (taxChanged || positions !== undefined)
+      ...(rule !== undefined && !account.austrian && taxOrPositionsChanged
         ? taxRuleWarnings(rule, regime)
         : []),
+      ...inLanguage(austrianNotes, "en"),
       ...(currency !== storedCurrency ? currencyWarnings(currency) : []),
     ],
   };

@@ -169,6 +169,12 @@ export const READ_CASES: readonly LiveCase[] = [
     tool: "sevdesk_vat_summary",
     args: () => ({ year: NOW.getFullYear(), month: NOW.getMonth() + 1 }),
   },
+  {
+    // Austrian accounts only: a German test account answers with the validation refusal.
+    tool: "sevdesk_vat_preview_at",
+    args: () => ({ year: NOW.getFullYear(), month: NOW.getMonth() + 1 }),
+    acceptError: /for Austrian accounts \(chart of accounts skrAt\) only/,
+  },
   { tool: "sevdesk_profit_and_loss", args: () => ({ year: NOW.getFullYear() }) },
   {
     tool: "sevdesk_profit_and_loss",

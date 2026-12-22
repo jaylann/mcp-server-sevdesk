@@ -1,4 +1,4 @@
-<!-- translated-from: docs/faq.md sha256:dc8ccc5d6a8d -->
+<!-- translated-from: docs/faq.md sha256:6ab08eadc1f8 -->
 
 # Häufige Fragen
 
@@ -237,10 +237,19 @@ schwachen Hinweis). Die Prüfung holt keinen Dateiinhalt ins Gespräch und lädt
 
 ### Unterstützt es sevDesk in Österreich?
 
-Nicht in 1.0. Steuerregeln, die Umsatzsteuer-Auswertung (Kennzahlen der UStVA), die Prüfungen für
-E-Rechnungen und der Buchhaltungs-Skill folgen deutschem Recht, und der Server ist nur mit
-deutschen Konten getestet. Lesen kann mit einem österreichischen Konto funktionieren, aber dort ist
-nichts überprüft. Unterstützung für Österreich ist für ein späteres 1.x-Release vorgesehen.
+Zum Teil, mit der Buchhaltung 1.0. Der Server erkennt ein österreichisches Konto am
+Kontenrahmen. Lesen funktioniert, und du kannst Angebote, Rechnungen, Gutschriften und
+Abo-Rechnungen mit österreichischen Steuersätzen anlegen.
+[`sevdesk_vat_preview_at`](tools.md#sevdesk_vat_preview_at) zeigt eine Vorschau der
+Umsatzsteuervoranmeldung (U 30); sie ist zum Prüfen da, keine Meldung, und deckt nur die
+Sollbesteuerung ab.
+
+Was deutschem Recht folgt, lehnt der Server dort ab, statt deutsche Antworten zu geben: Belege anlegen,
+importieren und fertigstellen, die
+Umsatzsteuer-Auswertung (UStVA), die Umsatzsteuer-Prüfungen, die Steuerregel-Hilfe und die Prüfung
+auf E-Rechnungs-Tauglichkeit. Mit sevDesk Update 2.0 lehnt er auch Verkaufsentwürfe und die
+Vorschau der U 30 ab. Die Zuordnung stammt von einem einzigen österreichischen Konto, und über den Server wurde
+noch kein österreichischer Beleg testweise gespeichert: Prüfe also jeden Entwurf in sevDesk.
 
 ### Kann es Abo-Rechnungen einrichten?
 

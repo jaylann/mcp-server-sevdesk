@@ -82,6 +82,7 @@ import {
   readReceiptFile,
   receiptFacts,
   receiptSha256,
+  refuseAustrianVouchers,
   type VoucherCallOptions,
 } from "./voucher-checks.js";
 import { receiptBlob, type ReceiptFile, VOUCHER_DRAFT_STATUS } from "./voucher-payload.js";
@@ -170,6 +171,11 @@ export async function prepareVoucherRecognition(
   const file = await readReceiptFile({ files: options.files, signal: options.signal }, args.file, {
     sha256: args.fileSha256,
   });
+  // The first request: no other advice helps on an account whose vouchers are not written.
+  // Nothing later asks again before the upload, so a failed read gets a second try.
+  if ((await refuseAustrianVouchers(client, options)) === undefined) {
+    await refuseAustrianVouchers(client, options);
+  }
   await assertUpdate2(client, options.signal, options.cacheOwner);
   const sameFile = await scanSameFile(client, receiptSha256(file), options.signal);
   const matches = sameFileMatches(sameFile);
