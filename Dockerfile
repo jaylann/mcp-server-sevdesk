@@ -13,7 +13,7 @@
 # dependencies for $TARGETPLATFORM instead.
 
 # Node.js with pnpm. corepack installs the version pinned by `packageManager` in package.json.
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS base
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS base
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -40,7 +40,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
 # Runtime: distroless Node.js, no shell or package manager, non-root user 65532 ("nonroot"). The
 # application files belong to root and are read-only for the server; only /data is writable, so the
 # container runs with a read-only root filesystem.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime
 LABEL org.opencontainers.image.title="mcp-server-sevdesk" \
       org.opencontainers.image.description="Safety-first MCP server for the sevDesk accounting API (remote mode over Streamable HTTP). Unofficial." \
       org.opencontainers.image.source="https://github.com/jaylann/mcp-server-sevdesk" \
